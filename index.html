@@ -3820,6 +3820,7 @@ function buildControllers() {
   }
   document.getElementById("ctrl-stats").innerHTML =
     div("stat-card", lbl("Controladores") + val("v-blue", CONTROLLERS.length) + sub("en sistema")) +
+    div("stat-card", lbl("Zonas totales") + val("v-green", totalZonas) + sub("en " + CONTROLLERS.length + " ctrl.")) +
     div("stat-card", lbl("WiFi OK") + val("v-green", ok) + sub("conectados")) +
     div("stat-card", lbl("Señal intermitente") + val("v-amber", warn) + sub("revisar")) +
     div("stat-card", lbl("Sin señal") + val("v-red", off) + sub("sin conexión"));
