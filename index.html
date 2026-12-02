@@ -1974,33 +1974,45 @@ function getDayStatus(dateStr) {
 function buildDateNav() {
   var nav = document.getElementById("date-nav");
   var todayIdx = findTodayIndex();
-  // Calcular el lunes de esta semana
-  var today = new Date();
-  today.setHours(0,0,0,0);
-  var dow = today.getDay(); // 0=dom
-  var diffToMon = (dow === 0) ? -6 : 1 - dow;
-  var monday = new Date(today);
-  monday.setDate(today.getDate() + diffToMon);
-  var mondayISO = monday.getFullYear() + "-"
-    + (monday.getMonth()+1 < 10 ? "0" : "") + (monday.getMonth()+1) + "-"
-    + (monday.getDate() < 10 ? "0" : "") + monday.getDate();
-  // Encontrar índice del lunes (o el día más cercano posterior)
-  var monIdx = 0;
-  for (var mi = 0; mi < DATES.length; mi++) {
-    if (dateToISO(DATES[mi]) >= mondayISO) { monIdx = mi; break; }
-  }
-  var winStart = Math.max(0, monIdx);
+  // Ventana: 7 antes + hoy + 14 después
+  var winStart = Math.max(0, todayIdx - 7);
   var winEnd   = Math.min(DATES.length - 1, todayIdx + 14);
+  var anterioCount = winStart;
+  var futuroCount  = DATES.length - 1 - winEnd;
   var html = "";
-  if (winStart > 0) {
-    html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 6px;cursor:pointer" onclick="showAllPrevDates()">+' + winStart + ' anteriores</span>';
+  // Botón "ver fechas futuras" al inicio (porque orden es reciente primero)
+  if (futuroCount > 0) {
+    html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="showAllFutureDates()">▲ ' + futuroCount + ' futuras</span>';
   }
-  for (var i = winStart; i <= winEnd; i++) {
+  // Días en orden DESCENDENTE (más reciente primero)
+  for (var i = winEnd; i >= winStart; i--) {
     var active = (i === currentDateIdx) ? " active" : "";
     var st = getDayStatus(DATES[i]);
     var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
     html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
   }
+  // Botón "ver fechas anteriores" al final
+  if (anterioCount > 0) {
+    html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="showAllPrevDates()">▼ ' + anterioCount + ' anteriores</span>';
+  }
+  nav.innerHTML = html;
+  requestAnimationFrame(function() {
+    var ab = nav.querySelector(".date-btn.active");
+    if (ab) ab.scrollIntoView({ behavior:"smooth", block:"nearest", inline:"center" });
+  });
+}
+function showAllFutureDates() {
+  var nav = document.getElementById("date-nav");
+  var todayIdx = findTodayIndex();
+  var html = "";
+  // Todas en orden descendente
+  for (var i = DATES.length - 1; i >= 0; i--) {
+    var active = (i === currentDateIdx) ? " active" : "";
+    var st = getDayStatus(DATES[i]);
+    var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
+    html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
+  }
+  html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
   nav.innerHTML = html;
   requestAnimationFrame(function() {
     var ab = nav.querySelector(".date-btn.active");
@@ -2803,18 +2815,21 @@ function addPMRWeek() {
 }
 
 function showAllPrevDates() {
-  // Mostrar todos los días anteriores expandiendo la ventana
+  // Mostrar todos los días en orden descendente (más reciente primero)
   var nav = document.getElementById("date-nav");
-  var todayIdx = findTodayIndex();
-  var winEnd = Math.min(DATES.length - 1, todayIdx + 14);
   var html = "";
-  for (var i = 0; i <= winEnd; i++) {
+  for (var i = DATES.length - 1; i >= 0; i--) {
     var active = (i === currentDateIdx) ? " active" : "";
     var st = getDayStatus(DATES[i]);
     var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
     html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
   }
+  html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
   nav.innerHTML = html;
+  requestAnimationFrame(function() {
+    var ab = nav.querySelector(".date-btn.active");
+    if (ab) ab.scrollIntoView({ behavior:"smooth", block:"nearest", inline:"center" });
+  });
 }
 var wifiFilter = "all";
 function buildWifi() {
