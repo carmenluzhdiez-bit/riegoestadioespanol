@@ -4186,11 +4186,31 @@ function runOptimizer2() {
     }
     return result;
   }
+  // Retorna lista de pares {pA, pB} de programas individuales que se solapan entre dos grupos
+  function groupProgramOverlapsOnDate(pgA, pgB, dateObj) {
+    var result = [];
+    for (var ai = 0; ai < pgA.sectors.length; ai++) {
+      var progsA = PROGRAMS.filter(function(p){ return p.sectorN === pgA.sectors[ai] && programRunsOnDateObj(p, dateObj); });
+      for (var bi = 0; bi < pgB.sectors.length; bi++) {
+        var progsB = PROGRAMS.filter(function(p){ return p.sectorN === pgB.sectors[bi] && programRunsOnDateObj(p, dateObj); });
+        for (var i = 0; i < progsA.length; i++) {
+          for (var j = 0; j < progsB.length; j++) {
+            var eA = progsA[i].start + progsA[i].dur;
+            var eB = progsB[j].start + progsB[j].dur;
+            if (progsA[i].start < eB + 15 && progsB[j].start < eA + 15) {
+              result.push({ pA: progsA[i], pB: progsB[j],
+                sA: pgA.sectors[ai], sB: pgB.sectors[bi],
+                nameA: pgA.names[ai]||("N°"+pgA.sectors[ai]),
+                nameB: pgB.names[bi]||("N°"+pgB.sectors[bi]) });
+            }
+          }
+        }
+      }
+    }
+    return result;
+  }
   function groupsOverlapOnDate(pgA, pgB, dateObj) {
-    var sA = groupEarliestStartDate(pgA, dateObj), eA = groupLatestEndDate(pgA, dateObj);
-    var sB = groupEarliestStartDate(pgB, dateObj), eB = groupLatestEndDate(pgB, dateObj);
-    if (sA === null || sB === null) return false;
-    return sA < eB + 15 && sB < eA + 15;
+    return groupProgramOverlapsOnDate(pgA, pgB, dateObj).length > 0;
   }
   function proposedStartDate(sA, sB, dateObj) {
     var endA = ctrlLatestEndDate(sA, dateObj);
@@ -4252,18 +4272,22 @@ function runOptimizer2() {
     }
   }
 
-  // 2. Conflictos inter-bomba: por par de bombas, por fecha
-  var interMap = {}; // key: pgAIdx+"-"+pgBIdx+"-"+dateIdx → datos
+  // 2. Conflictos inter-bomba: por par de bombas, por fecha (a nivel de programa individual)
+  var interMap = {};
   for (var pgA_i = 0; pgA_i < allPGs.length; pgA_i++) {
     for (var pgB_i = pgA_i + 1; pgB_i < allPGs.length; pgB_i++) {
       for (var di = 0; di < gridDates.length; di++) {
-        if (groupsOverlapOnDate(allPGs[pgA_i], allPGs[pgB_i], gridDates[di])) {
-          var eAi = groupLatestEndDate(allPGs[pgA_i], gridDates[di]);
-          var sBi = groupEarliestStartDate(allPGs[pgB_i], gridDates[di]);
-          var eBi = groupLatestEndDate(allPGs[pgB_i], gridDates[di]);
-          var sAi = groupEarliestStartDate(allPGs[pgA_i], gridDates[di]);
-          var solMin = Math.max(0, Math.min(eAi, eBi) - Math.max(sAi, sBi));
-          interMap[pgA_i + "-" + pgB_i + "-" + di] = { solMin:solMin, sA:sAi, eA:eAi, sB:sBi, eB:eBi };
+        var overlaps = groupProgramOverlapsOnDate(allPGs[pgA_i], allPGs[pgB_i], gridDates[di]);
+        if (overlaps.length > 0) {
+          // Calcular solapamiento máximo entre los pares que chocan
+          var maxSolMin = 0;
+          for (var oi = 0; oi < overlaps.length; oi++) {
+            var ov = overlaps[oi];
+            var eAov = ov.pA.start + ov.pA.dur, eBov = ov.pB.start + ov.pB.dur;
+            var sol = Math.max(0, Math.min(eAov, eBov) - Math.max(ov.pA.start, ov.pB.start));
+            if (sol > maxSolMin) maxSolMin = sol;
+          }
+          interMap[pgA_i + "-" + pgB_i + "-" + di] = { solMin: maxSolMin, overlaps: overlaps };
           if (!interMap["pg-" + pgA_i + "-" + di]) interMap["pg-" + pgA_i + "-" + di] = true;
           if (!interMap["pg-" + pgB_i + "-" + di]) interMap["pg-" + pgB_i + "-" + di] = true;
         }
@@ -4430,20 +4454,7 @@ function runOptimizer2() {
         var key = pgA_j + "-" + pgB_j + "-" + dj;
         if (!interMap[key]) continue;
         var im = interMap[key];
-        var progLines = [];
-        for (var sai = 0; sai < pgAn.sectors.length; sai++) {
-          for (var sbi = 0; sbi < pgBn.sectors.length; sbi++) {
-            var ppj = overlapingProgramsDate(pgAn.sectors[sai], pgBn.sectors[sbi], gridDates[dj]);
-            for (var pj = 0; pj < ppj.length; pj++) {
-              var pAj = ppj[pj].pA, pBj = ppj[pj].pB;
-              progLines.push({
-                sA: pgAn.sectors[sai], nameA: pgAn.names[sai]||("N°"+pgAn.sectors[sai]),
-                sB: pgBn.sectors[sbi], nameB: pgBn.names[sbi]||("N°"+pgBn.sectors[sbi]),
-                pA: pAj, pB: pBj
-              });
-            }
-          }
-        }
+        var progLines = im.overlaps || [];
         diasConflicto.push({ dateObj:gridDates[dj], im:im, progLines:progLines });
       }
       if (!diasConflicto.length) continue;
@@ -4462,25 +4473,26 @@ function runOptimizer2() {
         interDetalleHtml += '<div style="margin-bottom:5px;padding:5px 8px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 5px 5px 0">';
         interDetalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fcd34d;margin-bottom:3px">';
         interDetalleHtml += '⚠ ' + fmtDateLong(dco.dateObj);
-        interDetalleHtml += ' — ' + pgAn.name + ' ' + fmtMin(dco.im.sA) + '–' + fmtMin(dco.im.eA);
-        interDetalleHtml += ' · ' + pgBn.name + ' ' + fmtMin(dco.im.sB) + '–' + fmtMin(dco.im.eB);
-        interDetalleHtml += ' · ' + dco.im.solMin + ' min de solape → mover ' + pgBn.name + ' a ' + fmtMin(dco.im.eA + 15);
+        interDetalleHtml += ' · ' + dco.im.solMin + ' min de solape máximo';
         interDetalleHtml += '</div>';
         for (var pl = 0; pl < dco.progLines.length; pl++) {
           var ln = dco.progLines[pl];
           var nAl = ln.pA.programa || ('inicio ' + fmtMin(ln.pA.start));
           var nBl = ln.pB.programa || ('inicio ' + fmtMin(ln.pB.start));
+          var eAl = ln.pA.start + ln.pA.dur, eBl = ln.pB.start + ln.pB.dur;
+          var solLn = Math.max(0, Math.min(eAl, eBl) - Math.max(ln.pA.start, ln.pB.start));
           interDetalleHtml += '<div style="margin-top:4px;padding:4px 8px;background:rgba(0,0,0,0.2);border-radius:4px">';
           interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:2px">';
-          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + ln.sA + '</span>';
+          interDetalleHtml += '<span style="font-size:0.58rem;padding:1px 4px;background:rgba(251,191,36,0.2);border-radius:3px;color:#fcd34d;font-family:var(--font-mono)">' + pgAn.name + ' N°' + ln.sA + '</span>';
           interDetalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fcd34d">"' + nAl + '"</span>';
-          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pA.start) + '–' + fmtMin(ln.pA.start+ln.pA.dur) + ' (' + ln.pA.dur + ' min)</span>';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pA.start) + '–' + fmtMin(eAl) + ' (' + ln.pA.dur + ' min)</span>';
           interDetalleHtml += '</div>';
-          interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px">';
-          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + ln.sB + '</span>';
+          interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:2px">';
+          interDetalleHtml += '<span style="font-size:0.58rem;padding:1px 4px;background:rgba(251,191,36,0.2);border-radius:3px;color:#fcd34d;font-family:var(--font-mono)">' + pgBn.name + ' N°' + ln.sB + '</span>';
           interDetalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fcd34d">"' + nBl + '"</span>';
-          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pB.start) + '–' + fmtMin(ln.pB.start+ln.pB.dur) + ' (' + ln.pB.dur + ' min)</span>';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pB.start) + '–' + fmtMin(eBl) + ' (' + ln.pB.dur + ' min)</span>';
           interDetalleHtml += '</div>';
+          interDetalleHtml += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:#fbbf24">⏱ ' + solLn + ' min de solape · mover ' + pgBn.name + ' a ' + fmtMin(eAl + 15) + '</div>';
           interDetalleHtml += '</div>';
         }
         interDetalleHtml += '</div>';
