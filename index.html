@@ -2202,8 +2202,8 @@ function runOptimizer() {
           // Programas concretos que se solapan
           for (var ppPMR = 0; ppPMR < progPairsPMR.length; ppPMR++) {
             var pAp = progPairsPMR[ppPMR].pA, pBp = progPairsPMR[ppPMR].pB;
-            var nAp = pAp.nombre || pAp.name || ('Prog. ' + fmtMin(pAp.start));
-            var nBp = pBp.nombre || pBp.name || ('Prog. ' + fmtMin(pBp.start));
+            var nAp = pAp.programa || ('inicio ' + fmtMin(pAp.start));
+            var nBp = pBp.programa || ('inicio ' + fmtMin(pBp.start));
             html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);padding-left:4px;margin-top:2px">';
             html += '↳ <span style="color:#fcd34d">"' + nAp + '"</span> (' + fmtMin(pAp.start) + '–' + fmtMin(pAp.start+pAp.dur) + ')';
             html += ' vs <span style="color:#fcd34d">"' + nBp + '"</span> (' + fmtMin(pBp.start) + '–' + fmtMin(pBp.start+pBp.dur) + ')';
@@ -4258,11 +4258,19 @@ function runOptimizer2() {
         detalleHtml += '</div>';
         for (var pp3 = 0; pp3 < pair.progs.length; pp3++) {
           var pA4 = pair.progs[pp3].pA, pB4 = pair.progs[pp3].pB;
-          var nA4 = pA4.nombre || pA4.name || ('Prog. '+fmtMin(pA4.start));
-          var nB4 = pB4.nombre || pB4.name || ('Prog. '+fmtMin(pB4.start));
-          detalleHtml += '<div style="font-size:0.61rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px;padding-left:4px">';
-          detalleHtml += '↳ <span style="color:#fca5a5">"' + nA4 + '"</span> (' + fmtMin(pA4.start) + '–' + fmtMin(pA4.start+pA4.dur) + ')';
-          detalleHtml += ' vs <span style="color:#fca5a5">"' + nB4 + '"</span> (' + fmtMin(pB4.start) + '–' + fmtMin(pB4.start+pB4.dur) + ')';
+          var nA4 = pA4.programa || ('inicio ' + fmtMin(pA4.start));
+          var nB4 = pB4.programa || ('inicio ' + fmtMin(pB4.start));
+          detalleHtml += '<div style="margin-top:4px;padding:4px 8px;background:rgba(0,0,0,0.2);border-radius:4px">';
+          detalleHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:2px">';
+          detalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + pA4.sectorN + '</span>';
+          detalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fca5a5">"' + nA4 + '"</span>';
+          detalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(pA4.start) + '–' + fmtMin(pA4.start+pA4.dur) + ' (' + pA4.dur + ' min)</span>';
+          detalleHtml += '</div>';
+          detalleHtml += '<div style="display:flex;align-items:baseline;gap:5px">';
+          detalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + pB4.sectorN + '</span>';
+          detalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fca5a5">"' + nB4 + '"</span>';
+          detalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(pB4.start) + '–' + fmtMin(pB4.start+pB4.dur) + ' (' + pB4.dur + ' min)</span>';
+          detalleHtml += '</div>';
           detalleHtml += '</div>';
         }
         detalleHtml += '</div>';
@@ -4322,11 +4330,19 @@ function runOptimizer2() {
         interDetalleHtml += '</div>';
         for (var pl = 0; pl < dco.progLines.length; pl++) {
           var ln = dco.progLines[pl];
-          var nAl = ln.pA.nombre || ln.pA.name || ('Prog. '+fmtMin(ln.pA.start));
-          var nBl = ln.pB.nombre || ln.pB.name || ('Prog. '+fmtMin(ln.pB.start));
-          interDetalleHtml += '<div style="font-size:0.61rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px;padding-left:4px">';
-          interDetalleHtml += '↳ N°' + ln.sA + ' <span style="color:#fcd34d">"' + nAl + '"</span> (' + fmtMin(ln.pA.start) + '–' + fmtMin(ln.pA.start+ln.pA.dur) + ')';
-          interDetalleHtml += ' vs N°' + ln.sB + ' <span style="color:#fcd34d">"' + nBl + '"</span> (' + fmtMin(ln.pB.start) + '–' + fmtMin(ln.pB.start+ln.pB.dur) + ')';
+          var nAl = ln.pA.programa || ('inicio ' + fmtMin(ln.pA.start));
+          var nBl = ln.pB.programa || ('inicio ' + fmtMin(ln.pB.start));
+          interDetalleHtml += '<div style="margin-top:4px;padding:4px 8px;background:rgba(0,0,0,0.2);border-radius:4px">';
+          interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:2px">';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + ln.sA + '</span>';
+          interDetalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fcd34d">"' + nAl + '"</span>';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pA.start) + '–' + fmtMin(ln.pA.start+ln.pA.dur) + ' (' + ln.pA.dur + ' min)</span>';
+          interDetalleHtml += '</div>';
+          interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px">';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + ln.sB + '</span>';
+          interDetalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fcd34d">"' + nBl + '"</span>';
+          interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pB.start) + '–' + fmtMin(ln.pB.start+ln.pB.dur) + ' (' + ln.pB.dur + ' min)</span>';
+          interDetalleHtml += '</div>';
           interDetalleHtml += '</div>';
         }
         interDetalleHtml += '</div>';
@@ -4345,7 +4361,22 @@ function runOptimizer2() {
       var sN2 = groupEarliestStart(pgN, dN);
       var eN2 = groupLatestEnd(pgN, dN);
       if (sN2 === null) continue;
-      if (!isNocturno(sN2, eN2)) diasFuera.push({ dayIdx:dN, start:sN2, end:eN2 });
+      if (!isNocturno(sN2, eN2)) {
+        // Collect programs outside night window for each sector
+        var progsFuera = [];
+        for (var sni = 0; sni < pgN.sectors.length; sni++) {
+          var snum = pgN.sectors[sni];
+          var sprogs = PROGRAMS.filter(function(p){ return p.sectorN === snum && programRunsOnDay(p, dN); });
+          for (var spi = 0; spi < sprogs.length; spi++) {
+            var sp = sprogs[spi];
+            var spEnd = sp.start + sp.dur;
+            if (!isNocturno(sp.start, spEnd)) {
+              progsFuera.push(sp);
+            }
+          }
+        }
+        diasFuera.push({ dayIdx:dN, start:sN2, end:eN2, progs:progsFuera });
+      }
     }
     if (diasFuera.length) fueraNoche.push({ pg:pgN, dias:diasFuera });
   }
@@ -4355,13 +4386,30 @@ function runOptimizer2() {
   } else {
     for (var fn = 0; fn < fueraNoche.length; fn++) {
       var fno = fueraNoche[fn];
-      nocheHtml += '<div style="padding:5px 8px;margin-bottom:4px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:7px">';
-      nocheHtml += '<div style="font-size:0.7rem;font-weight:600;color:#a78bfa;margin-bottom:2px">🌙 ' + fno.pg.name + '</div>';
+      nocheHtml += '<div style="padding:6px 8px;margin-bottom:5px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:7px">';
+      nocheHtml += '<div style="font-size:0.7rem;font-weight:700;color:#a78bfa;margin-bottom:4px">🌙 ' + fno.pg.icon + ' ' + fno.pg.name + '</div>';
       for (var fd = 0; fd < fno.dias.length; fd++) {
         var fd2 = fno.dias[fd];
-        nocheHtml += '<div style="font-size:0.63rem;font-family:var(--font-mono);color:#c4b5fd;padding-left:4px">';
-        nocheHtml += dayName(fd2.dayIdx) + ': ' + fmtMin(fd2.start) + '–' + fmtMin(fd2.end) + ' (fuera de ventana)';
+        nocheHtml += '<div style="font-size:0.63rem;font-family:var(--font-mono);color:#c4b5fd;padding-left:4px;margin-bottom:3px">';
+        nocheHtml += '📅 ' + dayName(fd2.dayIdx) + ' · ventana del grupo: ' + fmtMin(fd2.start) + '–' + fmtMin(fd2.end);
         nocheHtml += '</div>';
+        if (fd2.progs && fd2.progs.length > 0) {
+          for (var fp = 0; fp < fd2.progs.length; fp++) {
+            var fp2 = fd2.progs[fp];
+            var fpNombre = fp2.programa || ('inicio ' + fmtMin(fp2.start));
+            nocheHtml += '<div style="margin-top:3px;margin-left:8px;padding:4px 8px;background:rgba(124,58,237,0.15);border:1px solid rgba(167,139,250,0.25);border-radius:4px">';
+            nocheHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:1px">';
+            nocheHtml += '<span style="font-size:0.58rem;padding:1px 4px;background:rgba(167,139,250,0.2);border-radius:3px;color:#c4b5fd;font-family:var(--font-mono)">N°' + fp2.sectorN + '</span>';
+            nocheHtml += '<span style="font-size:0.68rem;font-weight:700;color:#ddd6fe">"' + fpNombre + '"</span>';
+            nocheHtml += '</div>';
+            nocheHtml += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:#a78bfa">';
+            nocheHtml += fmtMin(fp2.start) + '–' + fmtMin(fp2.start + fp2.dur) + ' · ' + fp2.dur + ' min';
+            nocheHtml += '</div>';
+            nocheHtml += '</div>';
+          }
+        } else {
+          nocheHtml += '<div style="margin-left:8px;font-size:0.6rem;color:#7c3aed;font-style:italic">Sin programas específicos identificados</div>';
+        }
       }
       nocheHtml += '</div>';
     }
