@@ -1930,18 +1930,27 @@ function findNextIrrigation(p) {
 // ─── OPTIMIZADOR DE BOMBAS ────────────────────────────────────────────────────
 var DAY_MAP = { "D":0, "L":1, "M":2, "X":3, "J":4, "V":5, "S":6 };
 
+// Dice si un programa corre en un día de la semana dado (soporta dias, intervalo y manual)
+function programRunsOnDay(p, dayIdx) {
+  if (!p || p.freqMode === "manual") return false;
+  if (p.freqMode === "intervalo") {
+    // Para intervalo asumimos que puede correr cualquier día (conservador)
+    return true;
+  }
+  var days = p.days || [];
+  for (var d = 0; d < days.length; d++) {
+    if (DAY_MAP[days[d]] === dayIdx) return true;
+  }
+  return false;
+}
+
 // Devuelve minutos totales que ocupa un controlador en un día de la semana dado
 function ctrlMinutesOnDay(sectorN, dayIdx) {
   var total = 0;
   for (var i = 0; i < PROGRAMS.length; i++) {
     var p = PROGRAMS[i];
     if (p.sectorN !== sectorN) continue;
-    // Verificar si ese programa corre ese día
-    var runs = false;
-    for (var d = 0; d < p.days.length; d++) {
-      if (DAY_MAP[p.days[d]] === dayIdx) { runs = true; break; }
-    }
-    if (runs) total += p.dur;
+    if (programRunsOnDay(p, dayIdx)) total += p.dur;
   }
   return total;
 }
@@ -1952,26 +1961,18 @@ function ctrlEarliestStart(sectorN, dayIdx) {
   for (var i = 0; i < PROGRAMS.length; i++) {
     var p = PROGRAMS[i];
     if (p.sectorN !== sectorN) continue;
-    var runs = false;
-    for (var d = 0; d < p.days.length; d++) {
-      if (DAY_MAP[p.days[d]] === dayIdx) { runs = true; break; }
-    }
-    if (runs && p.start < earliest) earliest = p.start;
+    if (programRunsOnDay(p, dayIdx) && p.start < earliest) earliest = p.start;
   }
   return earliest === 9999 ? null : earliest;
 }
 
-// Devuelve el start más tarde + dur de un controlador en un día (fin de riego)
+// Devuelve el fin más tardío de un controlador en un día (start + dur del último programa)
 function ctrlLatestEnd(sectorN, dayIdx) {
   var latest = -1;
   for (var i = 0; i < PROGRAMS.length; i++) {
     var p = PROGRAMS[i];
     if (p.sectorN !== sectorN) continue;
-    var runs = false;
-    for (var d = 0; d < p.days.length; d++) {
-      if (DAY_MAP[p.days[d]] === dayIdx) { runs = true; break; }
-    }
-    if (runs) {
+    if (programRunsOnDay(p, dayIdx)) {
       var end = p.start + p.dur;
       if (end > latest) latest = end;
     }
@@ -3949,22 +3950,33 @@ function runOptimizer2() {
   propEl.style.display = "none";
   propEl.innerHTML = "";
 
-  if (PUMP_GROUPS.length === 0) {
-    body.innerHTML = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay grupos de bomba definidos. Ve a Config → Grupos de bomba.</div>';
-    return;
-  }
-
   var html = "";
   var allProposals2 = [];
   var hayConflictos = false;
 
+  var badgeColors = [
+    {bg:"#fac775",color:"#633806"},{bg:"#9FE1CB",color:"#04342C"},
+    {bg:"#CECBF6",color:"#26215C"},{bg:"#F4C0D1",color:"#4B1528"},
+    {bg:"#A5D6A7",color:"#1B5E20"},{bg:"#80DEEA",color:"#004D40"}
+  ];
+
+  // Colectar qué controladores están en algún grupo
+  var ctrlInGroup = {};
+  for (var gi0 = 0; gi0 < PUMP_GROUPS.length; gi0++) {
+    for (var si0 = 0; si0 < PUMP_GROUPS[gi0].sectors.length; si0++) {
+      ctrlInGroup[PUMP_GROUPS[gi0].sectors[si0]] = true;
+    }
+  }
+
+  // ── SECCIÓN 1: Grupos de bomba compartida (≥ 2 controladores) ──
+  var gruposCompartidos = PUMP_GROUPS.filter(function(g){ return g.sectors.length >= 2; });
+  if (gruposCompartidos.length > 0) {
+    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin-bottom:5px;text-transform:uppercase">Bombas compartidas</div>';
+  }
+
   for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
     var g = PUMP_GROUPS[gi];
     if (g.sectors.length < 2) continue;
-    var badgeColors = [
-      {bg:"#fac775",color:"#633806"},{bg:"#9FE1CB",color:"#04342C"},
-      {bg:"#CECBF6",color:"#26215C"},{bg:"#F4C0D1",color:"#4B1528"}
-    ];
     var bc = badgeColors[gi % badgeColors.length];
 
     var conflictosDia = [];
@@ -3986,10 +3998,11 @@ function runOptimizer2() {
     html += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;background:var(--panel2);border:1px solid var(--border);border-radius:8px">';
     html += '<div style="width:26px;height:26px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">' + (g.icon || "?") + '</div>';
     html += '<div style="flex:1;min-width:0">';
-    html += '<div style="font-weight:700;font-size:0.78rem;margin-bottom:3px">' + g.name + (g.hp ? ' · ' + g.hp + ' HP' : '') + '</div>';
+    html += '<div style="font-weight:700;font-size:0.78rem;margin-bottom:2px">' + g.name + (g.hp ? ' · ' + g.hp + ' HP' : '') + '</div>';
+    html += '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:3px">' + g.sectors.map(function(s,i){ return 'N°'+s+' '+(g.names[i]||''); }).join(' · ') + '</div>';
 
     if (conflictosDia.length === 0) {
-      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">✓ Sin conflictos en ningún día</div>';
+      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">✓ Sin traslapes en ningún día</div>';
     } else {
       hayConflictos = true;
       for (var ci2 = 0; ci2 < conflictosDia.length; ci2++) {
@@ -3998,28 +4011,72 @@ function runOptimizer2() {
           var pr = conf.pairs[pi2];
           var endA = ctrlLatestEnd(pr.sA, conf.dayIdx);
           var startB = ctrlEarliestStart(pr.sB, conf.dayIdx);
-          var solapMin = (endA + 15) - startB;
+          var solapMin = (endA !== null && startB !== null) ? Math.max(0, (endA + 15) - startB) : 0;
           var proposed = proposedStart(pr.sA, pr.sB, conf.dayIdx);
           allProposals2.push({ groupName:g.name, dayIdx:conf.dayIdx, sA:pr.sA, sB:pr.sB, nameA:pr.nameA, nameB:pr.nameB, proposed:proposed, target:"ed" });
           var propIdx2 = allProposals2.length - 1;
           html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding:5px 8px;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:6px">';
           html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--amber)">';
-          html += dayName(conf.dayIdx) + ' — N°' + pr.sB + ' ' + pr.nameB + ' traslapa ' + solapMin + ' min · → mover a ' + fmtMin(proposed);
+          html += '⚠ ' + dayName(conf.dayIdx) + ' — N°' + pr.sB + ' ' + pr.nameB + ' traslapa ' + solapMin + ' min → mover a ' + fmtMin(proposed);
           html += '</div>';
-          html += '<button onclick="showProposal2(' + propIdx2 + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid var(--border);border-radius:5px;color:var(--amber);font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Aplicar</button>';
+          html += '<button onclick="showProposal2(' + propIdx2 + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid var(--border);border-radius:5px;color:var(--amber);font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Ver</button>';
           html += '</div>';
         }
       }
     }
     html += '</div></div>';
+  } // fin loop grupos compartidos
+
+  // ── SECCIÓN 2: Grupos de bomba individual (1 controlador) ──
+  var gruposIndiv = PUMP_GROUPS.filter(function(g){ return g.sectors.length === 1; });
+  if (gruposIndiv.length > 0) {
+    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">Bombas individuales</div>';
+    for (var gi3 = 0; gi3 < PUMP_GROUPS.length; gi3++) {
+      var g3 = PUMP_GROUPS[gi3];
+      if (g3.sectors.length !== 1) continue;
+      var bc3 = badgeColors[gi3 % badgeColors.length];
+      var sN3 = g3.sectors[0];
+      var nProgs3 = PROGRAMS.filter(function(p){ return p.sectorN === sN3; }).length;
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--panel2);border:1px solid var(--border);border-radius:8px">';
+      html += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc3.bg + ';color:' + bc3.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (g3.icon||"?") + '</div>';
+      html += '<div style="flex:1;font-size:0.75rem;font-weight:600">' + g3.name + (g3.hp ? ' · '+g3.hp+' HP' : '') + '</div>';
+      html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:#4ade80">✓ Sin conflicto posible</div>';
+      html += '<div style="font-size:0.65rem;color:var(--muted);margin-left:6px">N°'+sN3+' · '+nProgs3+' prog.</div>';
+      html += '</div>';
+    }
   }
 
-  if (!hayConflictos && html !== "") {
-    // Envolver con resumen positivo
-    body.innerHTML = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Todos los programas están optimizados. No hay traslapes entre bombas compartidas.</div>' + html;
-  } else {
-    body.innerHTML = html || '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">Sin grupos de bomba con más de un controlador.</div>';
+  // ── SECCIÓN 3: Controladores sin bomba asignada ──
+  var sinBomba = [];
+  for (var ci3 = 0; ci3 < CONTROLLERS.length; ci3++) {
+    var c3 = CONTROLLERS[ci3];
+    if (!ctrlInGroup[c3.n]) sinBomba.push(c3);
   }
+  if (sinBomba.length > 0) {
+    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">Sin bomba asignada</div>';
+    for (var xi = 0; xi < sinBomba.length; xi++) {
+      var cx = sinBomba[xi];
+      var nProgsX = PROGRAMS.filter(function(p){ return p.sectorN === cx.n; }).length;
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;opacity:0.65">';
+      html += '<div style="width:22px;height:22px;border-radius:50%;background:#3f3f46;color:var(--muted);font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">—</div>';
+      html += '<div style="flex:1;font-size:0.75rem">N°' + cx.n + ' ' + (cx.name||'') + '</div>';
+      html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">sin bomba · '+nProgsX+' prog.</div>';
+      html += '</div>';
+    }
+  }
+
+  if (html === "") {
+    html = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay controladores ni grupos definidos. Ve a Configuración.</div>';
+  }
+
+  var resumenBanner = "";
+  if (hayConflictos) {
+    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:var(--amber);padding:4px 2px;margin-bottom:8px">⚠ Hay traslapes en bombas compartidas — revisa las sugerencias abajo.</div>';
+  } else if (gruposCompartidos.length > 0) {
+    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Sin traslapes entre bombas compartidas. Programación óptima.</div>';
+  }
+
+  body.innerHTML = resumenBanner + html;
   window._optimizerProposals2 = allProposals2;
 }
 
