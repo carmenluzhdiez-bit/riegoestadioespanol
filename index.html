@@ -4118,7 +4118,10 @@ function runOptimizer2() {
       return (p.days || []).indexOf(letter) >= 0;
     }
     if (p.freqMode === "intervalo") {
-      if (!p.cycleStart || !p.interval) return false;
+      if (!p.interval) return false;
+      // Si interval=1, corre todos los días sin importar cycleStart
+      if (p.interval === 1) return true;
+      if (!p.cycleStart) return false;
       var base = new Date(p.cycleStart + "T00:00:00");
       var diff = Math.round((dateObj - base) / 86400000);
       return diff >= 0 && (diff % p.interval === 0);
@@ -4480,8 +4483,9 @@ function runOptimizer2() {
           var ln = dco.progLines[pl];
           var nAl = ln.pA.programa || ('inicio ' + fmtMin(ln.pA.start));
           var nBl = ln.pB.programa || ('inicio ' + fmtMin(ln.pB.start));
-          var eAl = ln.pA.start + ln.pA.dur, eBl = ln.pB.start + ln.pB.dur;
-          var solLn = Math.max(0, Math.min(eAl, eBl) - Math.max(ln.pA.start, ln.pB.start));
+          var eAl = (ln.pA.start + ln.pA.dur) % 1440, eBl = (ln.pB.start + ln.pB.dur) % 1440;
+          var eAlRaw = ln.pA.start + ln.pA.dur, eBlRaw = ln.pB.start + ln.pB.dur;
+          var solLn = Math.max(0, Math.min(eAlRaw, eBlRaw) - Math.max(ln.pA.start, ln.pB.start));
           interDetalleHtml += '<div style="margin-top:4px;padding:4px 8px;background:rgba(0,0,0,0.2);border-radius:4px">';
           interDetalleHtml += '<div style="display:flex;align-items:baseline;gap:5px;margin-bottom:2px">';
           interDetalleHtml += '<span style="font-size:0.58rem;padding:1px 4px;background:rgba(251,191,36,0.2);border-radius:3px;color:#fcd34d;font-family:var(--font-mono)">' + pgAn.name + ' N°' + ln.sA + '</span>';
@@ -4493,7 +4497,7 @@ function runOptimizer2() {
           interDetalleHtml += '<span style="font-size:0.68rem;font-weight:700;color:#fcd34d">"' + nBl + '"</span>';
           interDetalleHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">' + fmtMin(ln.pB.start) + '–' + fmtMin(eBl) + ' (' + ln.pB.dur + ' min)</span>';
           interDetalleHtml += '</div>';
-          interDetalleHtml += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:#fbbf24">⏱ ' + solLn + ' min de solape · mover ' + pgBn.name + ' a ' + fmtMin(eAl + 15) + '</div>';
+          interDetalleHtml += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:#fbbf24">⏱ ' + solLn + ' min de solape · mover ' + pgBn.name + ' a ' + fmtMin(eAlRaw + 15) + '</div>';
           interDetalleHtml += '</div>';
         }
         interDetalleHtml += '</div>';
