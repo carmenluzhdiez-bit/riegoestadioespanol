@@ -1930,12 +1930,26 @@ function findNextIrrigation(p) {
 // ─── OPTIMIZADOR DE BOMBAS ────────────────────────────────────────────────────
 var DAY_MAP = { "D":0, "L":1, "M":2, "X":3, "J":4, "V":5, "S":6 };
 
+// Fecha ISO (YYYY-MM-DD) del día dayIdx (0=Dom…6=Sáb) de la semana actual
+function dateOfWeekDay(dayIdx) {
+  var today = new Date();
+  today.setHours(0,0,0,0);
+  var todayDow = today.getDay(); // 0=Dom
+  var diff = dayIdx - todayDow;
+  var d = new Date(today);
+  d.setDate(today.getDate() + diff);
+  return d;
+}
+
 // Dice si un programa corre en un día de la semana dado (soporta dias, intervalo y manual)
 function programRunsOnDay(p, dayIdx) {
   if (!p || p.freqMode === "manual") return false;
   if (p.freqMode === "intervalo") {
-    // Para intervalo asumimos que puede correr cualquier día (conservador)
-    return true;
+    if (!p.cycleStart || !p.interval) return false;
+    var base = new Date(p.cycleStart + "T00:00:00");
+    var target = dateOfWeekDay(dayIdx);
+    var diff = Math.round((target - base) / 86400000);
+    return diff >= 0 && (diff % p.interval === 0);
   }
   var days = p.days || [];
   for (var d = 0; d < days.length; d++) {
@@ -4074,6 +4088,133 @@ function runOptimizer2() {
   var allProposals2 = [];
   var html = "";
 
+  // ── FECHAS REALES DE LA GRILLA: mar esta semana → lun próxima (8 días) ─────
+  // Siempre se muestra desde el martes en curso hasta el lunes siguiente,
+  // para que el viernes se vea el lunes siguiente con sus riegos reales.
+  function getGridDates() {
+    var today = new Date(); today.setHours(0,0,0,0);
+    var dow = today.getDay(); // 0=Dom,1=Lun,...,6=Sáb
+    // Martes de esta semana: dow=2 → offset 0, si ya pasó igual mostramos desde el martes
+    // Lógica: "martes de la semana ISO en curso" = hoy - (dow - 2) días mod 7
+    var offsetToTue = ((dow - 2) + 7) % 7; // cuántos días retroceder para llegar al martes
+    var tue = new Date(today); tue.setDate(today.getDate() - offsetToTue);
+    var dates = [];
+    for (var i = 0; i < 8; i++) {
+      var d = new Date(tue); d.setDate(tue.getDate() + i);
+      dates.push(d);
+    }
+    return dates;
+  }
+  var gridDates = getGridDates();
+
+  // Verifica si un programa riega en una fecha Date concreta
+  function programRunsOnDateObj(p, dateObj) {
+    if (!p || p.freqMode === "manual") return false;
+    if (p.freqMode === "dias") {
+      var dowMap = [null,"L","M","X","J","V","S","D"]; // getDay(): 0=Dom no usado aquí
+      var dow7 = dateObj.getDay(); // 0=Dom
+      var letter = ["D","L","M","X","J","V","S"][dow7];
+      return (p.days || []).indexOf(letter) >= 0;
+    }
+    if (p.freqMode === "intervalo") {
+      if (!p.cycleStart || !p.interval) return false;
+      var base = new Date(p.cycleStart + "T00:00:00");
+      var diff = Math.round((dateObj - base) / 86400000);
+      return diff >= 0 && (diff % p.interval === 0);
+    }
+    return false;
+  }
+
+  // Earliest start de un controlador en una fecha concreta
+  function ctrlEarliestStartDate(sectorN, dateObj) {
+    var earliest = null;
+    for (var i = 0; i < PROGRAMS.length; i++) {
+      var p = PROGRAMS[i];
+      if (p.sectorN !== sectorN) continue;
+      if (!programRunsOnDateObj(p, dateObj)) continue;
+      if (earliest === null || p.start < earliest) earliest = p.start;
+    }
+    return earliest;
+  }
+  function ctrlLatestEndDate(sectorN, dateObj) {
+    var latest = null;
+    for (var i = 0; i < PROGRAMS.length; i++) {
+      var p = PROGRAMS[i];
+      if (p.sectorN !== sectorN) continue;
+      if (!programRunsOnDateObj(p, dateObj)) continue;
+      var end = p.start + p.dur;
+      if (latest === null || end > latest) latest = end;
+    }
+    return latest;
+  }
+  function groupEarliestStartDate(pg, dateObj) {
+    var earliest = null;
+    for (var i = 0; i < pg.sectors.length; i++) {
+      var s = ctrlEarliestStartDate(pg.sectors[i], dateObj);
+      if (s !== null && (earliest === null || s < earliest)) earliest = s;
+    }
+    return earliest;
+  }
+  function groupLatestEndDate(pg, dateObj) {
+    var latest = null;
+    for (var i = 0; i < pg.sectors.length; i++) {
+      var s = ctrlLatestEndDate(pg.sectors[i], dateObj);
+      if (s !== null && (latest === null || s > latest)) latest = s;
+    }
+    return latest;
+  }
+  function sectorsOverlapOnDate(sA, sB, dateObj) {
+    var progsA = PROGRAMS.filter(function(p){ return p.sectorN === sA && programRunsOnDateObj(p, dateObj); });
+    var progsB = PROGRAMS.filter(function(p){ return p.sectorN === sB && programRunsOnDateObj(p, dateObj); });
+    for (var i = 0; i < progsA.length; i++) {
+      for (var j = 0; j < progsB.length; j++) {
+        var eA = progsA[i].start + progsA[i].dur, eB = progsB[j].start + progsB[j].dur;
+        if (progsA[i].start < eB + 15 && progsB[j].start < eA + 15) return true;
+      }
+    }
+    return false;
+  }
+  function overlapingProgramsDate(sA, sB, dateObj) {
+    var progsA = PROGRAMS.filter(function(p){ return p.sectorN === sA && programRunsOnDateObj(p, dateObj); });
+    var progsB = PROGRAMS.filter(function(p){ return p.sectorN === sB && programRunsOnDateObj(p, dateObj); });
+    var result = [];
+    for (var i = 0; i < progsA.length; i++) {
+      for (var j = 0; j < progsB.length; j++) {
+        var eA = progsA[i].start + progsA[i].dur, eB = progsB[j].start + progsB[j].dur;
+        if (progsA[i].start < eB + 15 && progsB[j].start < eA + 15) result.push({ pA:progsA[i], pB:progsB[j] });
+      }
+    }
+    return result;
+  }
+  function groupsOverlapOnDate(pgA, pgB, dateObj) {
+    var sA = groupEarliestStartDate(pgA, dateObj), eA = groupLatestEndDate(pgA, dateObj);
+    var sB = groupEarliestStartDate(pgB, dateObj), eB = groupLatestEndDate(pgB, dateObj);
+    if (sA === null || sB === null) return false;
+    return sA < eB + 15 && sB < eA + 15;
+  }
+  function proposedStartDate(sA, sB, dateObj) {
+    var endA = ctrlLatestEndDate(sA, dateObj);
+    if (endA === null) return null;
+    return endA + 15;
+  }
+  // Formato de fecha para cabecera: "Mar\n01/01"
+  function fmtDateHeader(dateObj) {
+    var days = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+    var d = dateObj.getDate(), m = dateObj.getMonth()+1;
+    return days[dateObj.getDay()] + "<br>" + (d<10?"0"+d:d) + "/" + (m<10?"0"+m:m);
+  }
+  // Formato largo para detalle: "Jue 04 dic"
+  function fmtDateLong(dateObj) {
+    var days = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+    var months = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+    return days[dateObj.getDay()] + " " + dateObj.getDate() + " " + months[dateObj.getMonth()];
+  }
+  // ¿Es hoy?
+  function isToday(dateObj) {
+    var t = new Date(); t.setHours(0,0,0,0);
+    return dateObj.getTime() === t.getTime();
+  }
+
   var badgeColors = [
     {bg:"#fac775",color:"#633806"},{bg:"#9FE1CB",color:"#04342C"},
     {bg:"#CECBF6",color:"#26215C"},{bg:"#F4C0D1",color:"#4B1528"},
@@ -4093,37 +4234,36 @@ function runOptimizer2() {
   //   "inter"    → toca otra bomba (buffer < 15 min con bomba distinta)
   //   "critico"  → traslape interno en bomba compartida
 
-  // 1. Conflictos internos (bomba compartida): por bomba, por día
-  var intraConflicto = {}; // key: pgIdx+"-"+dayIdx → true
+  // 1. Conflictos internos (bomba compartida): por bomba, por fecha
+  var intraConflicto = {}; // key: pgIdx+"-"+dateIdx → true
   for (var gi = 0; gi < allPGs.length; gi++) {
     var g = allPGs[gi];
     if (g.sectors.length < 2) continue;
-    for (var d = 0; d < 7; d++) {
+    for (var di0 = 0; di0 < gridDates.length; di0++) {
       for (var si = 0; si < g.sectors.length; si++) {
         for (var sj = si + 1; sj < g.sectors.length; sj++) {
-          if (ctrlEarliestStart(g.sectors[si], d) === null) continue;
-          if (ctrlEarliestStart(g.sectors[sj], d) === null) continue;
-          if (sectorsOverlapOnDay(g.sectors[si], g.sectors[sj], d)) {
-            intraConflicto[gi + "-" + d] = true;
+          if (ctrlEarliestStartDate(g.sectors[si], gridDates[di0]) === null) continue;
+          if (ctrlEarliestStartDate(g.sectors[sj], gridDates[di0]) === null) continue;
+          if (sectorsOverlapOnDate(g.sectors[si], g.sectors[sj], gridDates[di0])) {
+            intraConflicto[gi + "-" + di0] = true;
           }
         }
       }
     }
   }
 
-  // 2. Conflictos inter-bomba: por par de bombas, por día
-  var interMap = {}; // key: pgAIdx+"-"+pgBIdx+"-"+dayIdx → solape mins
+  // 2. Conflictos inter-bomba: por par de bombas, por fecha
+  var interMap = {}; // key: pgAIdx+"-"+pgBIdx+"-"+dateIdx → datos
   for (var pgA_i = 0; pgA_i < allPGs.length; pgA_i++) {
     for (var pgB_i = pgA_i + 1; pgB_i < allPGs.length; pgB_i++) {
-      for (var di = 0; di < 7; di++) {
-        if (groupsOverlapOnDay(allPGs[pgA_i], allPGs[pgB_i], di)) {
-          var eA = groupLatestEnd(allPGs[pgA_i], di);
-          var sB = groupEarliestStart(allPGs[pgB_i], di);
-          var eB = groupLatestEnd(allPGs[pgB_i], di);
-          var sA = groupEarliestStart(allPGs[pgA_i], di);
-          var solMin = Math.max(0, Math.min(eA, eB) - Math.max(sA, sB));
-          interMap[pgA_i + "-" + pgB_i + "-" + di] = { solMin:solMin, sA:sA, eA:eA, sB:sB, eB:eB };
-          // marcar ambas bombas como "inter" ese día
+      for (var di = 0; di < gridDates.length; di++) {
+        if (groupsOverlapOnDate(allPGs[pgA_i], allPGs[pgB_i], gridDates[di])) {
+          var eAi = groupLatestEndDate(allPGs[pgA_i], gridDates[di]);
+          var sBi = groupEarliestStartDate(allPGs[pgB_i], gridDates[di]);
+          var eBi = groupLatestEndDate(allPGs[pgB_i], gridDates[di]);
+          var sAi = groupEarliestStartDate(allPGs[pgA_i], gridDates[di]);
+          var solMin = Math.max(0, Math.min(eAi, eBi) - Math.max(sAi, sBi));
+          interMap[pgA_i + "-" + pgB_i + "-" + di] = { solMin:solMin, sA:sAi, eA:eAi, sB:sBi, eB:eBi };
           if (!interMap["pg-" + pgA_i + "-" + di]) interMap["pg-" + pgA_i + "-" + di] = true;
           if (!interMap["pg-" + pgB_i + "-" + di]) interMap["pg-" + pgB_i + "-" + di] = true;
         }
@@ -4144,12 +4284,13 @@ function runOptimizer2() {
   html += '</div>';
 
   html += '<div style="overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:separate;border-spacing:0 3px;font-size:0.68rem">';
-  // Cabecera días
+  // Cabecera: fechas reales mar→lun
   html += '<thead><tr>';
   html += '<th style="text-align:left;padding:2px 8px 4px 0;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);font-weight:400;white-space:nowrap">Bomba</th>';
-  var dayLabels = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-  for (var dh = 0; dh < 7; dh++) {
-    html += '<th style="text-align:center;padding:2px 3px 4px;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);font-weight:400">' + dayLabels[dh] + '</th>';
+  for (var dh = 0; dh < gridDates.length; dh++) {
+    var isHoy = isToday(gridDates[dh]);
+    var thStyle = 'text-align:center;padding:2px 3px 4px;font-size:0.58rem;font-family:var(--font-mono);font-weight:' + (isHoy ? '700' : '400') + ';color:' + (isHoy ? '#4ade80' : 'var(--muted)') + ';white-space:nowrap';
+    html += '<th style="' + thStyle + '">' + fmtDateHeader(gridDates[dh]) + '</th>';
   }
   html += '</tr></thead><tbody>';
 
@@ -4157,19 +4298,17 @@ function runOptimizer2() {
     var pg = allPGs[gi2];
     var bc = badgeColors[gi2 % badgeColors.length];
     html += '<tr>';
-    // Nombre bomba
     html += '<td style="padding:3px 8px 3px 0;white-space:nowrap">';
     html += '<div style="display:flex;align-items:center;gap:5px">';
     html += '<div style="width:18px;height:18px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (pg.icon||"?") + '</div>';
     html += '<span style="font-size:0.7rem;font-weight:600">' + pg.name + '</span>';
     html += '</div></td>';
 
-    for (var dg = 0; dg < 7; dg++) {
-      var gStart = groupEarliestStart(pg, dg);
-      var gEnd   = groupLatestEnd(pg, dg);
+    for (var dg = 0; dg < gridDates.length; dg++) {
+      var gStart = groupEarliestStartDate(pg, gridDates[dg]);
+      var gEnd   = groupLatestEndDate(pg, gridDates[dg]);
 
       if (gStart === null) {
-        // No riega
         html += '<td style="text-align:center;padding:2px 3px"><span style="font-size:0.6rem;color:var(--muted)">—</span></td>';
         continue;
       }
@@ -4217,19 +4356,19 @@ function runOptimizer2() {
     var bc3 = badgeColors[gi3 % badgeColors.length];
 
     var conflictosDia = [];
-    for (var d3 = 0; d3 < 7; d3++) {
+    for (var d3 = 0; d3 < gridDates.length; d3++) {
       if (!intraConflicto[gi3 + "-" + d3]) continue;
       var pairs3 = [];
       for (var si3 = 0; si3 < gd.sectors.length; si3++) {
         for (var sj3 = si3 + 1; sj3 < gd.sectors.length; sj3++) {
           var sA3 = gd.sectors[si3], sB3 = gd.sectors[sj3];
-          if (!sectorsOverlapOnDay(sA3, sB3, d3)) continue;
-          var endA3 = ctrlLatestEnd(sA3, d3);
-          var stB3  = ctrlEarliestStart(sB3, d3);
+          if (!sectorsOverlapOnDate(sA3, sB3, gridDates[d3])) continue;
+          var endA3 = ctrlLatestEndDate(sA3, gridDates[d3]);
+          var stB3  = ctrlEarliestStartDate(sB3, gridDates[d3]);
           var solap3 = (endA3 !== null && stB3 !== null) ? Math.max(0, (endA3 + 15) - stB3) : 0;
-          var prop3  = proposedStart(sA3, sB3, d3);
-          var progs3 = overlapingPrograms(sA3, sB3, d3);
-          allProposals2.push({ groupName:gd.name, dayIdx:d3, sA:sA3, sB:sB3,
+          var prop3  = proposedStartDate(sA3, sB3, gridDates[d3]);
+          var progs3 = overlapingProgramsDate(sA3, sB3, gridDates[d3]);
+          allProposals2.push({ groupName:gd.name, dateObj:gridDates[d3], sA:sA3, sB:sB3,
             nameA:gd.names[si3]||"N°"+sA3, nameB:gd.names[sj3]||"N°"+sB3,
             proposed:prop3, target:"ed" });
           pairs3.push({ sA:sA3, sB:sB3,
@@ -4237,7 +4376,7 @@ function runOptimizer2() {
             solap:solap3, proposed:prop3, progs:progs3, propIdx:allProposals2.length-1 });
         }
       }
-      if (pairs3.length) conflictosDia.push({ dayIdx:d3, pairs:pairs3 });
+      if (pairs3.length) conflictosDia.push({ dateObj:gridDates[d3], pairs:pairs3 });
     }
     if (!conflictosDia.length) continue;
 
@@ -4253,7 +4392,7 @@ function runOptimizer2() {
         var pair = cdia.pairs[cp];
         detalleHtml += '<div style="margin-bottom:5px;padding:5px 8px;background:rgba(239,68,68,0.08);border-left:3px solid #ef4444;border-radius:0 5px 5px 0">';
         detalleHtml += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">';
-        detalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fca5a5">🔴 ' + dayName(cdia.dayIdx) + ' — traslape de ' + pair.solap + ' min · mover N°' + pair.sB + ' a ' + fmtMin(pair.proposed) + '</div>';
+        detalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fca5a5">🔴 ' + fmtDateLong(cdia.dateObj) + ' — traslape de ' + pair.solap + ' min · mover N°' + pair.sB + ' a ' + fmtMin(pair.proposed) + '</div>';
         detalleHtml += '<button onclick="showProposal2(' + pair.propIdx + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid rgba(239,68,68,0.5);border-radius:5px;color:#fca5a5;font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Ver</button>';
         detalleHtml += '</div>';
         for (var pp3 = 0; pp3 < pair.progs.length; pp3++) {
@@ -4287,15 +4426,14 @@ function runOptimizer2() {
       var bc_a = badgeColors[pgA_j % badgeColors.length];
       var bc_b = badgeColors[pgB_j % badgeColors.length];
       var diasConflicto = [];
-      for (var dj = 0; dj < 7; dj++) {
+      for (var dj = 0; dj < gridDates.length; dj++) {
         var key = pgA_j + "-" + pgB_j + "-" + dj;
         if (!interMap[key]) continue;
         var im = interMap[key];
-        // Programas concretos que se solapan entre los sectores de cada grupo
         var progLines = [];
         for (var sai = 0; sai < pgAn.sectors.length; sai++) {
           for (var sbi = 0; sbi < pgBn.sectors.length; sbi++) {
-            var ppj = overlapingPrograms(pgAn.sectors[sai], pgBn.sectors[sbi], dj);
+            var ppj = overlapingProgramsDate(pgAn.sectors[sai], pgBn.sectors[sbi], gridDates[dj]);
             for (var pj = 0; pj < ppj.length; pj++) {
               var pAj = ppj[pj].pA, pBj = ppj[pj].pB;
               progLines.push({
@@ -4306,7 +4444,7 @@ function runOptimizer2() {
             }
           }
         }
-        diasConflicto.push({ dayIdx:dj, im:im, progLines:progLines });
+        diasConflicto.push({ dateObj:gridDates[dj], im:im, progLines:progLines });
       }
       if (!diasConflicto.length) continue;
 
@@ -4323,7 +4461,7 @@ function runOptimizer2() {
         var dco = diasConflicto[dc];
         interDetalleHtml += '<div style="margin-bottom:5px;padding:5px 8px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 5px 5px 0">';
         interDetalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fcd34d;margin-bottom:3px">';
-        interDetalleHtml += '⚠ ' + dayName(dco.dayIdx);
+        interDetalleHtml += '⚠ ' + fmtDateLong(dco.dateObj);
         interDetalleHtml += ' — ' + pgAn.name + ' ' + fmtMin(dco.im.sA) + '–' + fmtMin(dco.im.eA);
         interDetalleHtml += ' · ' + pgBn.name + ' ' + fmtMin(dco.im.sB) + '–' + fmtMin(dco.im.eB);
         interDetalleHtml += ' · ' + dco.im.solMin + ' min de solape → mover ' + pgBn.name + ' a ' + fmtMin(dco.im.eA + 15);
@@ -4357,25 +4495,23 @@ function runOptimizer2() {
   for (var pgN_i = 0; pgN_i < allPGs.length; pgN_i++) {
     var pgN = allPGs[pgN_i];
     var diasFuera = [];
-    for (var dN = 0; dN < 7; dN++) {
-      var sN2 = groupEarliestStart(pgN, dN);
-      var eN2 = groupLatestEnd(pgN, dN);
+    for (var dN = 0; dN < gridDates.length; dN++) {
+      var sN2 = groupEarliestStartDate(pgN, gridDates[dN]);
+      var eN2 = groupLatestEndDate(pgN, gridDates[dN]);
       if (sN2 === null) continue;
       if (!isNocturno(sN2, eN2)) {
-        // Collect programs outside night window for each sector
         var progsFuera = [];
         for (var sni = 0; sni < pgN.sectors.length; sni++) {
           var snum = pgN.sectors[sni];
-          var sprogs = PROGRAMS.filter(function(p){ return p.sectorN === snum && programRunsOnDay(p, dN); });
+          var dateRef = gridDates[dN];
+          var sprogs = PROGRAMS.filter(function(p){ return p.sectorN === snum && programRunsOnDateObj(p, dateRef); });
           for (var spi = 0; spi < sprogs.length; spi++) {
             var sp = sprogs[spi];
             var spEnd = sp.start + sp.dur;
-            if (!isNocturno(sp.start, spEnd)) {
-              progsFuera.push(sp);
-            }
+            if (!isNocturno(sp.start, spEnd)) progsFuera.push(sp);
           }
         }
-        diasFuera.push({ dayIdx:dN, start:sN2, end:eN2, progs:progsFuera });
+        diasFuera.push({ dateObj:gridDates[dN], start:sN2, end:eN2, progs:progsFuera });
       }
     }
     if (diasFuera.length) fueraNoche.push({ pg:pgN, dias:diasFuera });
@@ -4391,7 +4527,7 @@ function runOptimizer2() {
       for (var fd = 0; fd < fno.dias.length; fd++) {
         var fd2 = fno.dias[fd];
         nocheHtml += '<div style="font-size:0.63rem;font-family:var(--font-mono);color:#c4b5fd;padding-left:4px;margin-bottom:3px">';
-        nocheHtml += '📅 ' + dayName(fd2.dayIdx) + ' · ventana del grupo: ' + fmtMin(fd2.start) + '–' + fmtMin(fd2.end);
+        nocheHtml += '📅 ' + fmtDateLong(fd2.dateObj) + ' · ventana del grupo: ' + fmtMin(fd2.start) + '–' + fmtMin(fd2.end);
         nocheHtml += '</div>';
         if (fd2.progs && fd2.progs.length > 0) {
           for (var fp = 0; fp < fd2.progs.length; fp++) {
