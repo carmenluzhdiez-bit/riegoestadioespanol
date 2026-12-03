@@ -4074,16 +4074,10 @@ function cancelEdit() {
 
 // Versión del optimizador integrada en la pestaña PROGRAMAR
 function runOptimizer2() {
-  try { _runOptimizer2Impl(); } catch(e) {
-    var body = document.getElementById("ed-optimizer-body");
-    if (body) body.innerHTML = '<div style="color:#ef4444;font-family:var(--font-mono);font-size:0.72rem;padding:8px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:7px">⚠ Error en optimizer: ' + e.message + '<br><span style="font-size:0.62rem;color:var(--muted)">' + (e.stack||'').split('\n')[1] + '</span></div>';
-    console.error("runOptimizer2 error:", e);
-  }
-}
-function _runOptimizer2Impl() {
   var body   = document.getElementById("ed-optimizer-body");
   var propEl = document.getElementById("ed-optimizer-proposal");
   if (!body) return;
+  try {
   propEl.style.display = "none";
   propEl.innerHTML = "";
 
@@ -4598,6 +4592,10 @@ function _runOptimizer2Impl() {
 
   body.innerHTML = html + detallesLabel + detalleHtml + interDetalleHtml + nocheLabel + nocheHtml + sinBombaHtml;
   window._optimizerProposals2 = allProposals2;
+  } catch(e) {
+    body.innerHTML = '<div style="color:#ef4444;font-family:var(--font-mono);font-size:0.72rem;padding:8px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:7px">⚠ Error en optimizer: ' + e.message + '</div>';
+    console.error("runOptimizer2:", e);
+  }
 }
 
 function showProposal2(idx) {
