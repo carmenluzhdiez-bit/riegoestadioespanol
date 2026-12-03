@@ -4066,9 +4066,13 @@ function runOptimizer2() {
   propEl.style.display = "none";
   propEl.innerHTML = "";
 
-  var html = "";
+  if (PUMP_GROUPS.length === 0) {
+    body.innerHTML = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay grupos de bomba definidos. Ve a Configuración → Grupos de bomba.</div>';
+    return;
+  }
+
   var allProposals2 = [];
-  var hayConflictos = false;
+  var html = "";
 
   var badgeColors = [
     {bg:"#fac775",color:"#633806"},{bg:"#9FE1CB",color:"#04342C"},
@@ -4076,185 +4080,263 @@ function runOptimizer2() {
     {bg:"#A5D6A7",color:"#1B5E20"},{bg:"#80DEEA",color:"#004D40"}
   ];
 
-  // Colectar qué controladores están en algún grupo
-  var ctrlInGroup = {};
-  for (var gi0 = 0; gi0 < PUMP_GROUPS.length; gi0++) {
-    for (var si0 = 0; si0 < PUMP_GROUPS[gi0].sectors.length; si0++) {
-      ctrlInGroup[PUMP_GROUPS[gi0].sectors[si0]] = true;
-    }
-  }
+  var allPGs = PUMP_GROUPS.slice();
 
-  // ── SECCIÓN 1: Grupos de bomba compartida (≥ 2 controladores) ──
-  var gruposCompartidos = PUMP_GROUPS.filter(function(g){ return g.sectors.length >= 2; });
-  if (gruposCompartidos.length > 0) {
-    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin-bottom:5px;text-transform:uppercase">Bombas compartidas</div>';
-  }
+  // ── PRE-CÁLCULO: estado de cada bomba × día ──────────────────────────────
+  // Para cada bomba y día calculamos: earliest start, latest end, si tiene conflicto
+  // interno (compartida) o inter-bomba, y si está fuera de ventana nocturna.
+  //
+  // Estado de celda:
+  //   "vacio"    → no riega ese día
+  //   "ok"       → riega, dentro de ventana, sin traslape
+  //   "noche"    → riega pero fuera de ventana nocturna (aviso menor)
+  //   "inter"    → toca otra bomba (buffer < 15 min con bomba distinta)
+  //   "critico"  → traslape interno en bomba compartida
 
-  for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
-    var g = PUMP_GROUPS[gi];
+  // 1. Conflictos internos (bomba compartida): por bomba, por día
+  var intraConflicto = {}; // key: pgIdx+"-"+dayIdx → true
+  for (var gi = 0; gi < allPGs.length; gi++) {
+    var g = allPGs[gi];
     if (g.sectors.length < 2) continue;
-    var bc = badgeColors[gi % badgeColors.length];
-
-    var conflictosDia = [];
     for (var d = 0; d < 7; d++) {
-      var pairsConflicto = [];
       for (var si = 0; si < g.sectors.length; si++) {
         for (var sj = si + 1; sj < g.sectors.length; sj++) {
-          var sA = g.sectors[si];
-          var sB = g.sectors[sj];
-          if (ctrlEarliestStart(sA, d) === null || ctrlEarliestStart(sB, d) === null) continue;
-          if (sectorsOverlapOnDay(sA, sB, d)) {
-            pairsConflicto.push({ sA:sA, sB:sB, nameA:g.names[si]||"N°"+sA, nameB:g.names[sj]||"N°"+sB });
+          if (ctrlEarliestStart(g.sectors[si], d) === null) continue;
+          if (ctrlEarliestStart(g.sectors[sj], d) === null) continue;
+          if (sectorsOverlapOnDay(g.sectors[si], g.sectors[sj], d)) {
+            intraConflicto[gi + "-" + d] = true;
           }
         }
       }
-      if (pairsConflicto.length > 0) conflictosDia.push({ dayIdx:d, pairs:pairsConflicto });
-    }
-
-    html += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;background:var(--panel2);border:1px solid var(--border);border-radius:8px">';
-    html += '<div style="width:26px;height:26px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">' + (g.icon || "?") + '</div>';
-    html += '<div style="flex:1;min-width:0">';
-    html += '<div style="font-weight:700;font-size:0.78rem;margin-bottom:2px">' + g.name + (g.hp ? ' · ' + g.hp + ' HP' : '') + '</div>';
-    html += '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:3px">' + g.sectors.map(function(s,i){ return 'N°'+s+' '+(g.names[i]||''); }).join(' · ') + '</div>';
-
-    if (conflictosDia.length === 0) {
-      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">✓ Sin traslapes en ningún día</div>';
-    } else {
-      hayConflictos = true;
-      for (var ci2 = 0; ci2 < conflictosDia.length; ci2++) {
-        var conf = conflictosDia[ci2];
-        for (var pi2 = 0; pi2 < conf.pairs.length; pi2++) {
-          var pr = conf.pairs[pi2];
-          var endA = ctrlLatestEnd(pr.sA, conf.dayIdx);
-          var startB = ctrlEarliestStart(pr.sB, conf.dayIdx);
-          var solapMin = (endA !== null && startB !== null) ? Math.max(0, (endA + 15) - startB) : 0;
-          var proposed = proposedStart(pr.sA, pr.sB, conf.dayIdx);
-          // Obtener programas concretos que se traslapan
-          var progPairs = overlapingPrograms(pr.sA, pr.sB, conf.dayIdx);
-          allProposals2.push({ groupName:g.name, dayIdx:conf.dayIdx, sA:pr.sA, sB:pr.sB, nameA:pr.nameA, nameB:pr.nameB, proposed:proposed, target:"ed" });
-          var propIdx2 = allProposals2.length - 1;
-          html += '<div style="margin-top:4px;padding:6px 8px;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:6px">';
-          html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">';
-          html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--amber)">⚠ ' + dayName(conf.dayIdx) + ' — traslape de ' + solapMin + ' min · mover N°' + pr.sB + ' a ' + fmtMin(proposed) + '</div>';
-          html += '<button onclick="showProposal2(' + propIdx2 + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid var(--border);border-radius:5px;color:var(--amber);font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Ver</button>';
-          html += '</div>';
-          // Detalle por programa
-          for (var pp = 0; pp < progPairs.length; pp++) {
-            var pA2 = progPairs[pp].pA, pB2 = progPairs[pp].pB;
-            var nA2 = pA2.nombre || pA2.name || ('Prog. ' + fmtMin(pA2.start));
-            var nB2 = pB2.nombre || pB2.name || ('Prog. ' + fmtMin(pB2.start));
-            html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);margin-top:3px;padding-left:4px">';
-            html += '↳ <span style="color:#fcd34d">"' + nA2 + '"</span> (' + fmtMin(pA2.start) + '–' + fmtMin(pA2.start+pA2.dur) + ')';
-            html += ' vs <span style="color:#fcd34d">"' + nB2 + '"</span> (' + fmtMin(pB2.start) + '–' + fmtMin(pB2.start+pB2.dur) + ')';
-            html += '</div>';
-          }
-          html += '</div>';
-        }
-      }
-    }
-    html += '</div></div>';
-  } // fin loop grupos compartidos
-
-  // ── SECCIÓN 2: Grupos de bomba individual (1 controlador) ──
-  var gruposIndiv = PUMP_GROUPS.filter(function(g){ return g.sectors.length === 1; });
-  if (gruposIndiv.length > 0) {
-    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">Bombas individuales</div>';
-    for (var gi3 = 0; gi3 < PUMP_GROUPS.length; gi3++) {
-      var g3 = PUMP_GROUPS[gi3];
-      if (g3.sectors.length !== 1) continue;
-      var bc3 = badgeColors[gi3 % badgeColors.length];
-      var sN3 = g3.sectors[0];
-      var nProgs3 = PROGRAMS.filter(function(p){ return p.sectorN === sN3; }).length;
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--panel2);border:1px solid var(--border);border-radius:8px">';
-      html += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc3.bg + ';color:' + bc3.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (g3.icon||"?") + '</div>';
-      html += '<div style="flex:1;font-size:0.75rem;font-weight:600">' + g3.name + (g3.hp ? ' · '+g3.hp+' HP' : '') + '</div>';
-      html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:#4ade80">✓ Sin conflicto posible</div>';
-      html += '<div style="font-size:0.65rem;color:var(--muted);margin-left:6px">N°'+sN3+' · '+nProgs3+' prog.</div>';
-      html += '</div>';
     }
   }
 
-  // ── SECCIÓN 3: Controladores sin bomba asignada ──
-  var sinBomba = [];
-  for (var ci3 = 0; ci3 < CONTROLLERS.length; ci3++) {
-    var c3 = CONTROLLERS[ci3];
-    if (!ctrlInGroup[c3.n]) sinBomba.push(c3);
-  }
-  if (sinBomba.length > 0) {
-    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">Sin bomba asignada</div>';
-    for (var xi = 0; xi < sinBomba.length; xi++) {
-      var cx = sinBomba[xi];
-      var nProgsX = PROGRAMS.filter(function(p){ return p.sectorN === cx.n; }).length;
-      html += '<div style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin-bottom:4px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;opacity:0.65">';
-      html += '<div style="width:22px;height:22px;border-radius:50%;background:#3f3f46;color:var(--muted);font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">—</div>';
-      html += '<div style="flex:1;font-size:0.75rem">N°' + cx.n + ' ' + (cx.name||'') + '</div>';
-      html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">sin bomba · '+nProgsX+' prog.</div>';
-      html += '</div>';
-    }
-  }
-
-  // ── SECCIÓN 4: Traslapes entre BOMBAS DISTINTAS (inter-bomba) ──
-  var allPGs = PUMP_GROUPS.slice(); // todos los grupos
-  var interConflictos = [];
+  // 2. Conflictos inter-bomba: por par de bombas, por día
+  var interMap = {}; // key: pgAIdx+"-"+pgBIdx+"-"+dayIdx → solape mins
   for (var pgA_i = 0; pgA_i < allPGs.length; pgA_i++) {
     for (var pgB_i = pgA_i + 1; pgB_i < allPGs.length; pgB_i++) {
-      var pgA = allPGs[pgA_i];
-      var pgB = allPGs[pgB_i];
-      for (var di4 = 0; di4 < 7; di4++) {
-        if (groupsOverlapOnDay(pgA, pgB, di4)) {
-          var sA4 = groupEarliestStart(pgA, di4);
-          var eA4 = groupLatestEnd(pgA, di4);
-          var sB4 = groupEarliestStart(pgB, di4);
-          var eB4 = groupLatestEnd(pgB, di4);
-          var solap4 = Math.max(0, Math.min(eA4, eB4) - Math.max(sA4, sB4));
-          interConflictos.push({ pgA:pgA, pgB:pgB, dayIdx:di4, sA:sA4, eA:eA4, sB:sB4, eB:eB4, solapMin:solap4 });
+      for (var di = 0; di < 7; di++) {
+        if (groupsOverlapOnDay(allPGs[pgA_i], allPGs[pgB_i], di)) {
+          var eA = groupLatestEnd(allPGs[pgA_i], di);
+          var sB = groupEarliestStart(allPGs[pgB_i], di);
+          var eB = groupLatestEnd(allPGs[pgB_i], di);
+          var sA = groupEarliestStart(allPGs[pgA_i], di);
+          var solMin = Math.max(0, Math.min(eA, eB) - Math.max(sA, sB));
+          interMap[pgA_i + "-" + pgB_i + "-" + di] = { solMin:solMin, sA:sA, eA:eA, sB:sB, eB:eB };
+          // marcar ambas bombas como "inter" ese día
+          if (!interMap["pg-" + pgA_i + "-" + di]) interMap["pg-" + pgA_i + "-" + di] = true;
+          if (!interMap["pg-" + pgB_i + "-" + di]) interMap["pg-" + pgB_i + "-" + di] = true;
         }
       }
     }
   }
 
-  if (interConflictos.length > 0) {
-    hayConflictos = true;
-    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">⚡ Traslapes entre bombas distintas</div>';
-    html += '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:6px">Dos bombas distintas operando al mismo tiempo — afecta presión de red.</div>';
-    for (var ic = 0; ic < interConflictos.length; ic++) {
-      var ico = interConflictos[ic];
-      html += '<div style="padding:6px 10px;margin-bottom:6px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:8px">';
-      // Línea resumen
-      html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">';
-      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#f87171">';
-      html += '⚡ ' + dayName(ico.dayIdx) + ' — ' + ico.pgA.name + ' y ' + ico.pgB.name + ' operan juntas · ' + ico.solapMin + ' min de solape';
-      html += '</div>';
-      html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);white-space:nowrap">→ mover ' + ico.pgB.name + ' a ' + fmtMin(ico.eA + 15) + '</div>';
-      html += '</div>';
-      // Detalle por par de sectores + programas
-      for (var pgAs = 0; pgAs < ico.pgA.sectors.length; pgAs++) {
-        for (var pgBs = 0; pgBs < ico.pgB.sectors.length; pgBs++) {
-          var sAi = ico.pgA.sectors[pgAs], sBi = ico.pgB.sectors[pgBs];
-          var nameAi = ico.pgA.names[pgAs] || ('N°'+sAi);
-          var nameBi = ico.pgB.names[pgBs] || ('N°'+sBi);
-          var ppairs = overlapingPrograms(sAi, sBi, ico.dayIdx);
-          for (var pp2 = 0; pp2 < ppairs.length; pp2++) {
-            var pA3 = ppairs[pp2].pA, pB3 = ppairs[pp2].pB;
-            var nA3 = pA3.nombre || pA3.name || ('Prog. ' + fmtMin(pA3.start));
-            var nB3 = pB3.nombre || pB3.name || ('Prog. ' + fmtMin(pB3.start));
-            html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);padding-left:4px;margin-top:2px">';
-            html += '↳ N°' + sAi + ' <span style="color:#fca5a5">"' + nA3 + '"</span> (' + fmtMin(pA3.start) + '–' + fmtMin(pA3.start+pA3.dur) + ')';
-            html += ' vs N°' + sBi + ' <span style="color:#fca5a5">"' + nB3 + '"</span> (' + fmtMin(pB3.start) + '–' + fmtMin(pB3.start+pB3.dur) + ')';
-            html += '</div>';
+  // ── BLOQUE 1: GRILLA SEMÁFORO ────────────────────────────────────────────
+  var hayAlgunConflicto = false;
+  var hayAlgunCritico   = false;
+
+  html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin-bottom:6px;text-transform:uppercase">📅 Panorama semanal de bombas</div>';
+  html += '<div style="font-size:0.62rem;color:var(--muted);margin-bottom:6px">';
+  html += '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:10px"><span style="width:9px;height:9px;border-radius:2px;background:#4ade80;display:inline-block"></span>Ok (noche)</span>';
+  html += '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:10px"><span style="width:9px;height:9px;border-radius:2px;background:#a78bfa;display:inline-block"></span>Fuera de 22–07</span>';
+  html += '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:10px"><span style="width:9px;height:9px;border-radius:2px;background:#fbbf24;display:inline-block"></span>Toca otra bomba</span>';
+  html += '<span style="display:inline-flex;align-items:center;gap:3px"><span style="width:9px;height:9px;border-radius:2px;background:#ef4444;display:inline-block"></span>Crítico (bomba compartida)</span>';
+  html += '</div>';
+
+  html += '<div style="overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:separate;border-spacing:0 3px;font-size:0.68rem">';
+  // Cabecera días
+  html += '<thead><tr>';
+  html += '<th style="text-align:left;padding:2px 8px 4px 0;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);font-weight:400;white-space:nowrap">Bomba</th>';
+  var dayLabels = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+  for (var dh = 0; dh < 7; dh++) {
+    html += '<th style="text-align:center;padding:2px 3px 4px;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);font-weight:400">' + dayLabels[dh] + '</th>';
+  }
+  html += '</tr></thead><tbody>';
+
+  for (var gi2 = 0; gi2 < allPGs.length; gi2++) {
+    var pg = allPGs[gi2];
+    var bc = badgeColors[gi2 % badgeColors.length];
+    html += '<tr>';
+    // Nombre bomba
+    html += '<td style="padding:3px 8px 3px 0;white-space:nowrap">';
+    html += '<div style="display:flex;align-items:center;gap:5px">';
+    html += '<div style="width:18px;height:18px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (pg.icon||"?") + '</div>';
+    html += '<span style="font-size:0.7rem;font-weight:600">' + pg.name + '</span>';
+    html += '</div></td>';
+
+    for (var dg = 0; dg < 7; dg++) {
+      var gStart = groupEarliestStart(pg, dg);
+      var gEnd   = groupLatestEnd(pg, dg);
+
+      if (gStart === null) {
+        // No riega
+        html += '<td style="text-align:center;padding:2px 3px"><span style="font-size:0.6rem;color:var(--muted)">—</span></td>';
+        continue;
+      }
+
+      var esCritico = !!intraConflicto[gi2 + "-" + dg];
+      var esInter   = !!interMap["pg-" + gi2 + "-" + dg];
+      var esNoche   = !isNocturno(gStart, gEnd);
+
+      var cellBg, cellColor, cellTitle;
+      if (esCritico) {
+        cellBg = "#ef4444"; cellColor = "#fff"; cellTitle = "🔴 Traslape interno";
+        hayAlgunCritico = true; hayAlgunConflicto = true;
+      } else if (esInter) {
+        cellBg = "#fbbf24"; cellColor = "#000"; cellTitle = "⚠ Toca otra bomba";
+        hayAlgunConflicto = true;
+      } else if (esNoche) {
+        cellBg = "#7c3aed"; cellColor = "#e9d5ff"; cellTitle = "🌙 Fuera de ventana nocturna";
+      } else {
+        cellBg = "#166534"; cellColor = "#4ade80"; cellTitle = "✓ Ok";
+      }
+
+      html += '<td style="text-align:center;padding:2px 3px" title="' + cellTitle + ': ' + fmtMin(gStart) + '–' + fmtMin(gEnd) + '">';
+      html += '<div style="background:' + cellBg + ';color:' + cellColor + ';border-radius:4px;padding:2px 4px;font-size:0.58rem;font-family:var(--font-mono);cursor:default;white-space:nowrap">';
+      html += fmtMin(gStart) + '<br>' + fmtMin(gEnd);
+      html += '</div></td>';
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table></div>';
+
+  // Banner resumen
+  if (hayAlgunCritico) {
+    html = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#ef4444;padding:5px 8px;margin-bottom:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:8px">🔴 Alerta crítica — hay traslapes en bombas compartidas. Revisa el detalle abajo.</div>' + html;
+  } else if (hayAlgunConflicto) {
+    html = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#fbbf24;padding:5px 8px;margin-bottom:10px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.3);border-radius:8px">⚠ Dos o más bombas operan simultáneamente. Revisa el detalle abajo.</div>' + html;
+  } else {
+    html = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:5px 8px;margin-bottom:10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:8px">✓ Sin traslapes entre bombas. Buffer ≥15 min respetado en todos los días.</div>' + html;
+  }
+
+  // ── BLOQUE 2: DETALLE CRÍTICO — Traslapes en bombas compartidas ──────────
+  var detalleHtml = "";
+  for (var gi3 = 0; gi3 < allPGs.length; gi3++) {
+    var gd = allPGs[gi3];
+    if (gd.sectors.length < 2) continue;
+    var bc3 = badgeColors[gi3 % badgeColors.length];
+
+    var conflictosDia = [];
+    for (var d3 = 0; d3 < 7; d3++) {
+      if (!intraConflicto[gi3 + "-" + d3]) continue;
+      var pairs3 = [];
+      for (var si3 = 0; si3 < gd.sectors.length; si3++) {
+        for (var sj3 = si3 + 1; sj3 < gd.sectors.length; sj3++) {
+          var sA3 = gd.sectors[si3], sB3 = gd.sectors[sj3];
+          if (!sectorsOverlapOnDay(sA3, sB3, d3)) continue;
+          var endA3 = ctrlLatestEnd(sA3, d3);
+          var stB3  = ctrlEarliestStart(sB3, d3);
+          var solap3 = (endA3 !== null && stB3 !== null) ? Math.max(0, (endA3 + 15) - stB3) : 0;
+          var prop3  = proposedStart(sA3, sB3, d3);
+          var progs3 = overlapingPrograms(sA3, sB3, d3);
+          allProposals2.push({ groupName:gd.name, dayIdx:d3, sA:sA3, sB:sB3,
+            nameA:gd.names[si3]||"N°"+sA3, nameB:gd.names[sj3]||"N°"+sB3,
+            proposed:prop3, target:"ed" });
+          pairs3.push({ sA:sA3, sB:sB3,
+            nameA:gd.names[si3]||"N°"+sA3, nameB:gd.names[sj3]||"N°"+sB3,
+            solap:solap3, proposed:prop3, progs:progs3, propIdx:allProposals2.length-1 });
+        }
+      }
+      if (pairs3.length) conflictosDia.push({ dayIdx:d3, pairs:pairs3 });
+    }
+    if (!conflictosDia.length) continue;
+
+    detalleHtml += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;margin-bottom:5px;background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.35);border-radius:8px">';
+    detalleHtml += '<div style="width:24px;height:24px;border-radius:50%;background:' + bc3.bg + ';color:' + bc3.color + ';font-size:0.68rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">' + (gd.icon||"?") + '</div>';
+    detalleHtml += '<div style="flex:1;min-width:0">';
+    detalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fca5a5;margin-bottom:1px">🔴 ' + gd.name + ' — bomba compartida con traslape</div>';
+    detalleHtml += '<div style="font-size:0.62rem;color:var(--muted);margin-bottom:5px">' + gd.sectors.map(function(s,i){ return 'N°'+s+' '+(gd.names[i]||''); }).join(' · ') + '</div>';
+
+    for (var cd = 0; cd < conflictosDia.length; cd++) {
+      var cdia = conflictosDia[cd];
+      for (var cp = 0; cp < cdia.pairs.length; cp++) {
+        var pair = cdia.pairs[cp];
+        detalleHtml += '<div style="margin-bottom:5px;padding:5px 8px;background:rgba(239,68,68,0.08);border-left:3px solid #ef4444;border-radius:0 5px 5px 0">';
+        detalleHtml += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">';
+        detalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fca5a5">🔴 ' + dayName(cdia.dayIdx) + ' — traslape de ' + pair.solap + ' min · mover N°' + pair.sB + ' a ' + fmtMin(pair.proposed) + '</div>';
+        detalleHtml += '<button onclick="showProposal2(' + pair.propIdx + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid rgba(239,68,68,0.5);border-radius:5px;color:#fca5a5;font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Ver</button>';
+        detalleHtml += '</div>';
+        for (var pp3 = 0; pp3 < pair.progs.length; pp3++) {
+          var pA4 = pair.progs[pp3].pA, pB4 = pair.progs[pp3].pB;
+          var nA4 = pA4.nombre || pA4.name || ('Prog. '+fmtMin(pA4.start));
+          var nB4 = pB4.nombre || pB4.name || ('Prog. '+fmtMin(pB4.start));
+          detalleHtml += '<div style="font-size:0.61rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px;padding-left:4px">';
+          detalleHtml += '↳ <span style="color:#fca5a5">"' + nA4 + '"</span> (' + fmtMin(pA4.start) + '–' + fmtMin(pA4.start+pA4.dur) + ')';
+          detalleHtml += ' vs <span style="color:#fca5a5">"' + nB4 + '"</span> (' + fmtMin(pB4.start) + '–' + fmtMin(pB4.start+pB4.dur) + ')';
+          detalleHtml += '</div>';
+        }
+        detalleHtml += '</div>';
+      }
+    }
+    detalleHtml += '</div></div>';
+  }
+
+  // ── BLOQUE 3: DETALLE — Traslapes entre bombas distintas ─────────────────
+  var interDetalleHtml = "";
+  for (var pgA_j = 0; pgA_j < allPGs.length; pgA_j++) {
+    for (var pgB_j = pgA_j + 1; pgB_j < allPGs.length; pgB_j++) {
+      var pgAn = allPGs[pgA_j], pgBn = allPGs[pgB_j];
+      var bc_a = badgeColors[pgA_j % badgeColors.length];
+      var bc_b = badgeColors[pgB_j % badgeColors.length];
+      var diasConflicto = [];
+      for (var dj = 0; dj < 7; dj++) {
+        var key = pgA_j + "-" + pgB_j + "-" + dj;
+        if (!interMap[key]) continue;
+        var im = interMap[key];
+        // Programas concretos que se solapan entre los sectores de cada grupo
+        var progLines = [];
+        for (var sai = 0; sai < pgAn.sectors.length; sai++) {
+          for (var sbi = 0; sbi < pgBn.sectors.length; sbi++) {
+            var ppj = overlapingPrograms(pgAn.sectors[sai], pgBn.sectors[sbi], dj);
+            for (var pj = 0; pj < ppj.length; pj++) {
+              var pAj = ppj[pj].pA, pBj = ppj[pj].pB;
+              progLines.push({
+                sA: pgAn.sectors[sai], nameA: pgAn.names[sai]||("N°"+pgAn.sectors[sai]),
+                sB: pgBn.sectors[sbi], nameB: pgBn.names[sbi]||("N°"+pgBn.sectors[sbi]),
+                pA: pAj, pB: pBj
+              });
+            }
           }
         }
+        diasConflicto.push({ dayIdx:dj, im:im, progLines:progLines });
       }
-      html += '</div>';
+      if (!diasConflicto.length) continue;
+
+      interDetalleHtml += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;margin-bottom:5px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:8px">';
+      // Dos badges de bomba
+      interDetalleHtml += '<div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;margin-top:1px">';
+      interDetalleHtml += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc_a.bg + ';color:' + bc_a.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center">' + (pgAn.icon||"?") + '</div>';
+      interDetalleHtml += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc_b.bg + ';color:' + bc_b.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center">' + (pgBn.icon||"?") + '</div>';
+      interDetalleHtml += '</div>';
+      interDetalleHtml += '<div style="flex:1;min-width:0">';
+      interDetalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fcd34d;margin-bottom:4px">⚠ ' + pgAn.name + ' y ' + pgBn.name + ' operan simultáneamente</div>';
+
+      for (var dc = 0; dc < diasConflicto.length; dc++) {
+        var dco = diasConflicto[dc];
+        interDetalleHtml += '<div style="margin-bottom:5px;padding:5px 8px;background:rgba(251,191,36,0.08);border-left:3px solid #fbbf24;border-radius:0 5px 5px 0">';
+        interDetalleHtml += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#fcd34d;margin-bottom:3px">';
+        interDetalleHtml += '⚠ ' + dayName(dco.dayIdx);
+        interDetalleHtml += ' — ' + pgAn.name + ' ' + fmtMin(dco.im.sA) + '–' + fmtMin(dco.im.eA);
+        interDetalleHtml += ' · ' + pgBn.name + ' ' + fmtMin(dco.im.sB) + '–' + fmtMin(dco.im.eB);
+        interDetalleHtml += ' · ' + dco.im.solMin + ' min de solape → mover ' + pgBn.name + ' a ' + fmtMin(dco.im.eA + 15);
+        interDetalleHtml += '</div>';
+        for (var pl = 0; pl < dco.progLines.length; pl++) {
+          var ln = dco.progLines[pl];
+          var nAl = ln.pA.nombre || ln.pA.name || ('Prog. '+fmtMin(ln.pA.start));
+          var nBl = ln.pB.nombre || ln.pB.name || ('Prog. '+fmtMin(ln.pB.start));
+          interDetalleHtml += '<div style="font-size:0.61rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px;padding-left:4px">';
+          interDetalleHtml += '↳ N°' + ln.sA + ' <span style="color:#fcd34d">"' + nAl + '"</span> (' + fmtMin(ln.pA.start) + '–' + fmtMin(ln.pA.start+ln.pA.dur) + ')';
+          interDetalleHtml += ' vs N°' + ln.sB + ' <span style="color:#fcd34d">"' + nBl + '"</span> (' + fmtMin(ln.pB.start) + '–' + fmtMin(ln.pB.start+ln.pB.dur) + ')';
+          interDetalleHtml += '</div>';
+        }
+        interDetalleHtml += '</div>';
+      }
+      interDetalleHtml += '</div></div>';
     }
-  } else if (allPGs.length >= 2) {
-    html += '<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;margin-top:10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:8px">';
-    html += '<span style="font-size:0.75rem">✓</span>';
-    html += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">Ninguna bomba opera simultáneamente con otra · Buffer ≥15 min respetado</span>';
-    html += '</div>';
   }
 
-  // ── SECCIÓN 5: Horario nocturno — aviso de bombas fuera de 22:00–07:00 ──
+  // ── BLOQUE 4: Ventana nocturna ────────────────────────────────────────────
+  var nocheHtml = "";
   var fueraNoche = [];
   for (var pgN_i = 0; pgN_i < allPGs.length; pgN_i++) {
     var pgN = allPGs[pgN_i];
@@ -4263,53 +4345,55 @@ function runOptimizer2() {
       var sN2 = groupEarliestStart(pgN, dN);
       var eN2 = groupLatestEnd(pgN, dN);
       if (sN2 === null) continue;
-      if (!isNocturno(sN2, eN2)) {
-        diasFuera.push({ dayIdx:dN, start:sN2, end:eN2 });
-      }
+      if (!isNocturno(sN2, eN2)) diasFuera.push({ dayIdx:dN, start:sN2, end:eN2 });
     }
-    if (diasFuera.length > 0) fueraNoche.push({ pg:pgN, dias:diasFuera });
+    if (diasFuera.length) fueraNoche.push({ pg:pgN, dias:diasFuera });
   }
-
-  html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">🌙 Ventana nocturna 22:00–07:00</div>';
-  if (fueraNoche.length === 0 && allPGs.length > 0) {
-    html += '<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:8px">';
-    html += '<span style="font-size:0.75rem">🌙</span>';
-    html += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">Todos los riegos están dentro del horario nocturno ✓</span>';
-    html += '</div>';
+  if (fueraNoche.length === 0) {
+    nocheHtml = '<div style="display:flex;align-items:center;gap:6px;padding:5px 8px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:7px">';
+    nocheHtml += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">🌙 Todos los riegos están dentro de la ventana 22:00–07:00 ✓</span></div>';
   } else {
     for (var fn = 0; fn < fueraNoche.length; fn++) {
       var fno = fueraNoche[fn];
-      html += '<div style="padding:6px 10px;margin-bottom:4px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.25);border-radius:8px">';
-      html += '<div style="font-size:0.72rem;font-weight:600;color:#a5b4fc;margin-bottom:3px">' + fno.pg.name + '</div>';
+      nocheHtml += '<div style="padding:5px 8px;margin-bottom:4px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:7px">';
+      nocheHtml += '<div style="font-size:0.7rem;font-weight:600;color:#a78bfa;margin-bottom:2px">🌙 ' + fno.pg.name + '</div>';
       for (var fd = 0; fd < fno.dias.length; fd++) {
-        var fdia = fno.dias[fd];
-        html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:#c4b5fd">';
-        html += '  ' + dayName(fdia.dayIdx) + ': ' + fmtMin(fdia.start) + '–' + fmtMin(fdia.end) + ' (fuera de ventana nocturna)';
-        html += '</div>';
+        var fd2 = fno.dias[fd];
+        nocheHtml += '<div style="font-size:0.63rem;font-family:var(--font-mono);color:#c4b5fd;padding-left:4px">';
+        nocheHtml += dayName(fd2.dayIdx) + ': ' + fmtMin(fd2.start) + '–' + fmtMin(fd2.end) + ' (fuera de ventana)';
+        nocheHtml += '</div>';
       }
-      html += '</div>';
+      nocheHtml += '</div>';
     }
   }
 
-  // ── SECCIÓN 6: Grilla horaria semanal ──
-  if (allPGs.length > 0) {
-    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">📅 Grilla horaria semanal</div>';
-    html += '<div style="font-size:0.62rem;color:var(--muted);margin-bottom:4px">Verde = dentro de 22:00–07:00 · Rojo = fuera de ventana nocturna</div>';
-    html += buildGrillaHoraria(allPGs);
+  // ── BLOQUE 5: Sin bomba asignada ─────────────────────────────────────────
+  var ctrlInGroup = {};
+  for (var gi9 = 0; gi9 < allPGs.length; gi9++) {
+    for (var si9 = 0; si9 < allPGs[gi9].sectors.length; si9++) ctrlInGroup[allPGs[gi9].sectors[si9]] = true;
+  }
+  var sinBombaHtml = "";
+  var sinBomba = CONTROLLERS.filter(function(c){ return !ctrlInGroup[c.n]; });
+  if (sinBomba.length > 0) {
+    sinBombaHtml = '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">Sin bomba asignada</div>';
+    for (var xi = 0; xi < sinBomba.length; xi++) {
+      var cx = sinBomba[xi];
+      var nProgsX = PROGRAMS.filter(function(p){ return p.sectorN === cx.n; }).length;
+      sinBombaHtml += '<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;margin-bottom:3px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;opacity:0.65">';
+      sinBombaHtml += '<div style="width:20px;height:20px;border-radius:50%;background:#3f3f46;color:var(--muted);font-size:0.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">—</div>';
+      sinBombaHtml += '<div style="flex:1;font-size:0.72rem">N°' + cx.n + ' ' + (cx.name||'') + '</div>';
+      sinBombaHtml += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted)">sin bomba · ' + nProgsX + ' prog.</div>';
+      sinBombaHtml += '</div>';
+    }
   }
 
-  if (html === "") {
-    html = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay controladores ni grupos definidos. Ve a Configuración.</div>';
-  }
+  // ── ENSAMBLAR ─────────────────────────────────────────────────────────────
+  var detallesLabel = (detalleHtml || interDetalleHtml) ?
+    '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 6px;text-transform:uppercase">Detalle de conflictos</div>' : '';
 
-  var resumenBanner = "";
-  if (hayConflictos) {
-    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:var(--amber);padding:4px 2px;margin-bottom:8px">⚠ Se detectaron conflictos de programación — revisa las sugerencias abajo.</div>';
-  } else if (PUMP_GROUPS.length > 0) {
-    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Sin traslapes entre bombas. Programación óptima.</div>';
-  }
+  var nocheLabel = '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:10px 0 5px;text-transform:uppercase">🌙 Ventana nocturna 22:00–07:00</div>';
 
-  body.innerHTML = resumenBanner + html;
+  body.innerHTML = html + detallesLabel + detalleHtml + interDetalleHtml + nocheLabel + nocheHtml + sinBombaHtml;
   window._optimizerProposals2 = allProposals2;
 }
 
