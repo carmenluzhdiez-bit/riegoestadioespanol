@@ -1103,6 +1103,20 @@
         <input type="text" id="bm-icon" placeholder="ej. D" maxlength="3"
           style="width:80px;text-align:center;font-size:1.1rem;font-weight:700">
       </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field" style="margin:0">
+          <label>Modelo / marca</label>
+          <input type="text" id="bm-modelo" placeholder="ej. Grundfos CM5-4">
+        </div>
+        <div class="field" style="margin:0">
+          <label>Potencia (HP)</label>
+          <input type="text" id="bm-hp" placeholder="ej. 1.5">
+        </div>
+        <div class="field" style="margin:0;grid-column:1/-1">
+          <label>Ubicación / observación</label>
+          <input type="text" id="bm-ubic" placeholder="ej. Sala de máquinas norte">
+        </div>
+      </div>
       <div style="border-top:1px solid var(--border);padding-top:14px">
         <div style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Controladores en este grupo</div>
         <div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:8px">Marca los controladores que comparten esta bomba</div>
@@ -1187,31 +1201,12 @@
       <div style="border-top:1px solid var(--border);padding-top:14px">
         <div style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">💧 Bomba de riego</div>
         <div class="field">
-          <label>Tipo</label>
-          <select id="m-bomba-tipo" onchange="updateBombaTipo()">
-            <option value="sin-bomba">Sin bomba</option>
-            <option value="propia">Propia (no compartida)</option>
-            <option value="compartida">Compartida con otro(s) controlador(es)</option>
+          <label>Bomba asignada</label>
+          <select id="m-bomba-grupo">
+            <option value="">Sin bomba</option>
           </select>
         </div>
-        <div id="m-bomba-compartida-row" style="display:none" class="field">
-          <label>Compartida con controlador(es) N°</label>
-          <input type="text" id="m-bomba-compartida" placeholder="ej. 7, 8">
-        </div>
-        <div id="m-bomba-datos" style="display:none;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px">
-          <div class="field" style="margin:0">
-            <label>Modelo / marca</label>
-            <input type="text" id="m-bomba-modelo" placeholder="ej. Grundfos CM5-4">
-          </div>
-          <div class="field" style="margin:0">
-            <label>Potencia (HP)</label>
-            <input type="text" id="m-bomba-hp" placeholder="ej. 1.5">
-          </div>
-          <div class="field" style="margin:0;grid-column:1/-1">
-            <label>Ubicación / observación</label>
-            <input type="text" id="m-bomba-obs" placeholder="ej. Sala de máquinas norte">
-          </div>
-        </div>
+        <div id="m-bomba-info" style="display:none;font-family:var(--font-mono);font-size:0.68rem;color:var(--muted);padding:6px 10px;background:var(--panel2);border-radius:6px;border:1px solid var(--border)"></div>
       </div>
       <div style="border-top:1px solid var(--border);padding-top:14px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
@@ -4091,17 +4086,28 @@ function renderControllers() {
     html += pgHtml;
     html += '<details><summary style="padding:8px 16px;font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px"><span>▶</span> Ver ' + c.zonas.length + ' zona' + (c.zonas.length > 1 ? "s" : "") + ' detalladas</summary>';
     html += '<div class="ctrl-zones">' + zonaHtml + '</div></details>';
-    // Bomba
-    var bomba = c.bomba || {};
-    if (bomba.tipo && bomba.tipo !== "sin-bomba") {
-      var bombaColor = bomba.tipo === "compartida" ? "#f59e0b" : "#38bdf8";
-      var bombaLabel = bomba.tipo === "compartida"
-        ? '💧 Bomba compartida con N°' + (bomba.compartidaCon || "—")
-        : '💧 Bomba propia';
+    // Bomba — leer desde PUMP_GROUPS
+    var pumpGroup = null;
+    for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+      if (PUMP_GROUPS[gi].sectors.indexOf(c.n) >= 0) { pumpGroup = PUMP_GROUPS[gi]; break; }
+    }
+    if (pumpGroup) {
+      var esCompartida = pumpGroup.sectors.length > 1;
+      var bombaColor = esCompartida ? "#f59e0b" : "#38bdf8";
+      var pares = pumpGroup.sectors.filter(function(s){ return s !== c.n; });
+      var paresNombres = pares.map(function(s){
+        for (var ci2 = 0; ci2 < CONTROLLERS.length; ci2++) {
+          if (CONTROLLERS[ci2].n === s) return "N°" + s + " " + CONTROLLERS[ci2].name;
+        }
+        return "N°" + s;
+      });
+      var bombaLabel = esCompartida
+        ? '💧 Bomba compartida · ' + pumpGroup.name + (paresNombres.length ? ' (con ' + paresNombres.join(", ") + ')' : '')
+        : '💧 ' + pumpGroup.name + ' (propia)';
       var bombaExtra = [];
-      if (bomba.modelo) bombaExtra.push(bomba.modelo);
-      if (bomba.hp)     bombaExtra.push(bomba.hp + ' HP');
-      if (bomba.obs)    bombaExtra.push(bomba.obs);
+      if (pumpGroup.modelo) bombaExtra.push(pumpGroup.modelo);
+      if (pumpGroup.hp)     bombaExtra.push(pumpGroup.hp + ' HP');
+      if (pumpGroup.ubic)   bombaExtra.push('📍 ' + pumpGroup.ubic);
       html += '<div style="padding:5px 16px;font-family:var(--font-mono);font-size:0.68rem;border-top:1px solid var(--border);color:' + bombaColor + '">'
         + bombaLabel
         + (bombaExtra.length ? ' · <span style="color:var(--muted)">' + bombaExtra.join(' · ') + '</span>' : '')
@@ -4152,6 +4158,13 @@ function renderBombaList() {
     html += '<div class="cfg-num-badge" style="background:var(--amber);color:#000;font-size:0.9rem">' + (g.icon || g.id.slice(-1).toUpperCase()) + '</div>';
     html += '<div class="cfg-info">';
     html += '<div class="cfg-ctrl-name">' + g.name + '</div>';
+    var techInfo = [];
+    if (g.modelo) techInfo.push(g.modelo);
+    if (g.hp)     techInfo.push(g.hp + " HP");
+    if (g.ubic)   techInfo.push("📍 " + g.ubic);
+    if (techInfo.length > 0) {
+      html += '<div class="cfg-ctrl-sub" style="color:var(--amber)">' + techInfo.join(" · ") + '</div>';
+    }
     html += '<div class="cfg-ctrl-sub">' + (ctrlNames.length > 0 ? ctrlNames.join(" · ") : "Sin controladores asignados") + '</div>';
     html += '</div>';
     html += '<button class="cfg-edit-btn" onclick="openBombaModal(\'' + g.id + '\')">✎ Editar</button>';
@@ -4186,15 +4199,21 @@ function openBombaModal(id) {
   document.getElementById("bm-sectors-list").innerHTML = sectorsHtml;
   if (id === null) {
     title.textContent = "Nueva bomba";
-    document.getElementById("bm-name").value = "";
-    document.getElementById("bm-icon").value = "";
+    document.getElementById("bm-name").value  = "";
+    document.getElementById("bm-icon").value  = "";
+    document.getElementById("bm-modelo").value = "";
+    document.getElementById("bm-hp").value     = "";
+    document.getElementById("bm-ubic").value   = "";
   } else {
     var g = null;
     for (var i = 0; i < PUMP_GROUPS.length; i++) { if (PUMP_GROUPS[i].id === id) { g = PUMP_GROUPS[i]; break; } }
     if (!g) return;
     title.textContent = "Editar " + g.name;
-    document.getElementById("bm-name").value = g.name;
-    document.getElementById("bm-icon").value = g.icon || "";
+    document.getElementById("bm-name").value  = g.name;
+    document.getElementById("bm-icon").value  = g.icon  || "";
+    document.getElementById("bm-modelo").value = g.modelo || "";
+    document.getElementById("bm-hp").value     = g.hp    || "";
+    document.getElementById("bm-ubic").value   = g.ubic  || "";
   }
   modal.style.display = "block";
 }
@@ -4204,8 +4223,11 @@ function closeBombaModal() {
 }
 function saveBombaModal() {
   var warn = document.getElementById("bomba-modal-warning");
-  var nameVal = document.getElementById("bm-name").value.trim();
-  var iconVal = document.getElementById("bm-icon").value.trim();
+  var nameVal   = document.getElementById("bm-name").value.trim();
+  var iconVal   = document.getElementById("bm-icon").value.trim();
+  var modeloVal = document.getElementById("bm-modelo").value.trim();
+  var hpVal     = document.getElementById("bm-hp").value.trim();
+  var ubicVal   = document.getElementById("bm-ubic").value.trim();
   if (!nameVal) { warn.style.display = "block"; warn.textContent = "⚠ Escribe un nombre para la bomba."; return; }
   var cbs = document.querySelectorAll("#bm-sectors-list input[type=checkbox]:checked");
   var sectors = [];
@@ -4219,14 +4241,18 @@ function saveBombaModal() {
   }
   if (editingBombaId === null) {
     var newId = "bomba-" + nameVal.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-    PUMP_GROUPS.push({ id: newId, name: nameVal, icon: iconVal || nameVal.charAt(nameVal.lastIndexOf(" ")+1), sectors: sectors, names: names });
+    PUMP_GROUPS.push({ id: newId, name: nameVal, icon: iconVal || nameVal.charAt(nameVal.lastIndexOf(" ")+1),
+      sectors: sectors, names: names, modelo: modeloVal, hp: hpVal, ubic: ubicVal });
   } else {
     for (var i = 0; i < PUMP_GROUPS.length; i++) {
       if (PUMP_GROUPS[i].id === editingBombaId) {
-        PUMP_GROUPS[i].name    = nameVal;
-        PUMP_GROUPS[i].icon    = iconVal || PUMP_GROUPS[i].icon;
+        PUMP_GROUPS[i].name   = nameVal;
+        PUMP_GROUPS[i].icon   = iconVal || PUMP_GROUPS[i].icon;
         PUMP_GROUPS[i].sectors = sectors;
-        PUMP_GROUPS[i].names   = names;
+        PUMP_GROUPS[i].names  = names;
+        PUMP_GROUPS[i].modelo = modeloVal;
+        PUMP_GROUPS[i].hp     = hpVal;
+        PUMP_GROUPS[i].ubic   = ubicVal;
         break;
       }
     }
@@ -4332,12 +4358,7 @@ function openCtrlModal(n) {
     document.getElementById("m-pass").value  = "Estadio.,2021$";
     document.getElementById("m-obs").value   = "OK";
     document.getElementById("m-serie").value = "";
-    document.getElementById("m-bomba-tipo").value      = "sin-bomba";
-    document.getElementById("m-bomba-compartida").value = "";
-    document.getElementById("m-bomba-modelo").value   = "";
-    document.getElementById("m-bomba-hp").value        = "";
-    document.getElementById("m-bomba-obs").value       = "";
-    updateBombaTipo();
+    populateBombaGrupoSelect("");
     document.getElementById("m-zonas-list").innerHTML = "";
     document.getElementById("m-progs-list").innerHTML = "";
     progRefRowIdx = 0;
@@ -4356,13 +4377,12 @@ function openCtrlModal(n) {
     document.getElementById("m-pass").value  = ctrl.pass !== "sin señal" ? ctrl.pass : "";
     document.getElementById("m-obs").value   = ctrl.obs;
     document.getElementById("m-serie").value = ctrl.serie !== "—" ? ctrl.serie : "";
-    var bomba = ctrl.bomba || {};
-    document.getElementById("m-bomba-tipo").value        = bomba.tipo || "sin-bomba";
-    document.getElementById("m-bomba-compartida").value  = bomba.compartidaCon || "";
-    document.getElementById("m-bomba-modelo").value      = bomba.modelo || "";
-    document.getElementById("m-bomba-hp").value          = bomba.hp || "";
-    document.getElementById("m-bomba-obs").value         = bomba.obs || "";
-    updateBombaTipo();
+    // Detectar a qué grupo de bomba pertenece este controlador
+    var ctrlBombaId = "";
+    for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+      if (PUMP_GROUPS[gi].sectors.indexOf(ctrl.n) >= 0) { ctrlBombaId = PUMP_GROUPS[gi].id; break; }
+    }
+    populateBombaGrupoSelect(ctrlBombaId);
     var zContainer = document.getElementById("m-zonas-list");
     zContainer.innerHTML = "";
     zonaRowIdx = 0;
@@ -4396,12 +4416,41 @@ function zonaLabel(idRaw, desc) {
   var id = normZonaId(idRaw);
   return "Z" + id + (desc ? " " + desc : "");
 }
-function updateBombaTipo() {
-  var tipo = document.getElementById("m-bomba-tipo").value;
-  var compRow  = document.getElementById("m-bomba-compartida-row");
-  var datosRow = document.getElementById("m-bomba-datos");
-  compRow.style.display  = (tipo === "compartida") ? "block" : "none";
-  datosRow.style.display = (tipo !== "sin-bomba")  ? "grid"  : "none";
+function populateBombaGrupoSelect(selectedId) {
+  var sel = document.getElementById("m-bomba-grupo");
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Sin bomba</option>';
+  for (var i = 0; i < PUMP_GROUPS.length; i++) {
+    var g = PUMP_GROUPS[i];
+    var opt = document.createElement("option");
+    opt.value = g.id;
+    opt.textContent = g.name + (g.modelo ? " · " + g.modelo : "") + (g.hp ? " " + g.hp + "HP" : "");
+    if (g.id === selectedId) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  updateBombaGrupoInfo();
+}
+function updateBombaGrupoInfo() {
+  var sel = document.getElementById("m-bomba-grupo");
+  var info = document.getElementById("m-bomba-info");
+  if (!sel || !info) return;
+  var gId = sel.value;
+  if (!gId) { info.style.display = "none"; return; }
+  var g = null;
+  for (var i = 0; i < PUMP_GROUPS.length; i++) { if (PUMP_GROUPS[i].id === gId) { g = PUMP_GROUPS[i]; break; } }
+  if (!g) { info.style.display = "none"; return; }
+  var parts = [];
+  if (g.modelo) parts.push(g.modelo);
+  if (g.hp)     parts.push(g.hp + " HP");
+  if (g.ubic)   parts.push(g.ubic);
+  var ctrlNames = [];
+  for (var si = 0; si < g.sectors.length; si++) {
+    for (var ci = 0; ci < CONTROLLERS.length; ci++) {
+      if (CONTROLLERS[ci].n === g.sectors[si]) { ctrlNames.push("N°" + g.sectors[si] + " " + CONTROLLERS[ci].name); break; }
+    }
+  }
+  info.style.display = "block";
+  info.innerHTML = (parts.length ? parts.join(" · ") + "<br>" : "") + (ctrlNames.length ? "Comparte con: " + ctrlNames.join(", ") : "Sin otros controladores asignados aún");
 }
 function nextCtrlNum() {
   var usados = {};
@@ -4463,15 +4512,7 @@ function saveCtrlModal() {
   var obsVal   = document.getElementById("m-obs").value;
   var serieVal = document.getElementById("m-serie").value.trim() || "—";
   var canalVal = ssidVal !== "—" ? ssidVal : "-";
-  var bombaVal = { tipo: document.getElementById("m-bomba-tipo").value };
-  if (bombaVal.tipo !== "sin-bomba") {
-    bombaVal.modelo = document.getElementById("m-bomba-modelo").value.trim();
-    bombaVal.hp     = document.getElementById("m-bomba-hp").value.trim();
-    bombaVal.obs    = document.getElementById("m-bomba-obs").value.trim();
-  }
-  if (bombaVal.tipo === "compartida") {
-    bombaVal.compartidaCon = document.getElementById("m-bomba-compartida").value.trim();
-  }
+  var bombaGrupoId = document.getElementById("m-bomba-grupo").value;
   if (!numVal || !nameVal) {
     warn.style.display = "block";
     warn.textContent = "⚠ Número y nombre son obligatorios.";
@@ -4502,6 +4543,29 @@ function saveCtrlModal() {
       if (pgLetra) programasRef.push({ pg: pgLetra, inicio: pgInicio, dias: pgDias, zonas: pgZonas, durMin: 30 });
     }
   }
+  // — Actualizar PUMP_GROUPS: quitar este controlador de cualquier grupo previo,
+  //   luego añadirlo al grupo seleccionado (si se eligió uno)
+  var ctrlN = (editingCtrlN !== null) ? editingCtrlN : numVal;
+  for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+    var pg = PUMP_GROUPS[gi];
+    var idx = pg.sectors.indexOf(ctrlN);
+    if (idx >= 0) {
+      pg.sectors.splice(idx, 1);
+      pg.names.splice(idx, 1);
+    }
+  }
+  if (bombaGrupoId) {
+    for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+      if (PUMP_GROUPS[gi].id === bombaGrupoId) {
+        if (PUMP_GROUPS[gi].sectors.indexOf(ctrlN) < 0) {
+          PUMP_GROUPS[gi].sectors.push(ctrlN);
+          PUMP_GROUPS[gi].names.push(nameVal);
+        }
+        break;
+      }
+    }
+  }
+
   if (editingCtrlN === null) {
     for (var i = 0; i < CONTROLLERS.length; i++) {
       if (CONTROLLERS[i].n === numVal) {
@@ -4513,7 +4577,7 @@ function saveCtrlModal() {
     CONTROLLERS.push({
       n: numVal, name: nameVal, clave: claveVal,
       ssid: ssidVal, pass: passVal, serie: serieVal, obs: obsVal, canal: canalVal,
-      zonas: zonas, programas: programasRef, bomba: bombaVal
+      zonas: zonas, programas: programasRef
     });
   } else {
     for (var i = 0; i < CONTROLLERS.length; i++) {
@@ -4527,7 +4591,6 @@ function saveCtrlModal() {
         CONTROLLERS[i].canal = canalVal;
         CONTROLLERS[i].zonas = zonas;
         CONTROLLERS[i].programas = programasRef;
-        CONTROLLERS[i].bomba = bombaVal;
         break;
       }
     }
