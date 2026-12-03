@@ -865,117 +865,147 @@
   <div id="bomba-blocks"></div>
 </div>
 <div class="pane" id="pane-editor">
-  <div class="editor-grid">
-    <div class="form-card">
-      <h3>➕ Agregar programa de riego</h3>
-      <div class="field">
-        <label><span class="step-num">1</span> Controlador</label>
-        <select id="ed-sector" onchange="onControllerChange()"></select>
+
+  <!-- BLOQUE 1: Diagnóstico de bombas (automático al entrar) -->
+  <div style="margin-bottom:14px;border:1px solid var(--border);border-radius:12px;overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--border)">
+      <div>
+        <div style="font-weight:700;font-size:0.85rem">💧 Estado de bombas compartidas</div>
+        <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px">Análisis automático · 15 min de colchón mínimo entre bombas</div>
       </div>
-      <div class="field" id="field-programa">
-        <label><span class="step-num">2</span> Nombre del programa</label>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input type="text" id="ed-prog-nombre" placeholder="ej. A, B, PGA, Nocturno, Verano…"
-            style="flex:1;min-width:140px;padding:7px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-mono);font-size:0.8rem;outline:none">
-          <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">o elige base:</div>
-          <div id="ed-programa-btns" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-        </div>
-        <div id="ed-programa-desc" style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);margin-top:6px;line-height:1.5"></div>
-      </div>
-      <div class="field" id="field-zonas">
-        <label><span class="step-num">3</span> Zonas a regar</label>
-        <div id="ed-zonas-list" style="border:1px solid var(--border);border-radius:8px;overflow:hidden"></div>
-        <div style="display:flex;gap:8px;margin-top:6px">
-          <button onclick="selectAllZonas(true)"  style="font-size:0.65rem;font-family:var(--font-mono);padding:3px 8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer">Todas</button>
-          <button onclick="selectAllZonas(false)" style="font-size:0.65rem;font-family:var(--font-mono);padding:3px 8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer">Ninguna</button>
-        </div>
-      </div>
-      <div class="field">
-        <label><span class="step-num">4</span> Hora inicio</label>
-        <input type="time" id="ed-start" value="06:00">
-      </div>
-      <div class="field">
-        <label>Duración total</label>
-        <div style="font-family:var(--font-mono);font-size:0.85rem;color:var(--green);padding:6px 0" id="ed-dur-total">0 min — selecciona zonas</div>
-        <input type="hidden" id="ed-dur" value="0">
-      </div>
-      <div class="field">
-        <label><span class="step-num">5</span> Frecuencia</label>
-        <div class="freq-tabs" id="freq-tabs">
-          <button class="freq-tab active" onclick="setFreqMode('dias',this)">Días de la semana</button>
-          <button class="freq-tab" onclick="setFreqMode('intervalo',this)">Cada N días</button>
-          <button class="freq-tab" onclick="setFreqMode('manual',this)">Manual</button>
-        </div>
-      </div>
-      <div id="mode-dias" class="freq-panel">
-        <div class="field" style="margin-bottom:6px">
-          <label>Selecciona días</label>
-          <div class="day-picker" id="day-picker">
-            <button class="day-btn" data-day="L">L</button>
-            <button class="day-btn" data-day="M">M</button>
-            <button class="day-btn" data-day="X">X</button>
-            <button class="day-btn" data-day="J">J</button>
-            <button class="day-btn" data-day="V">V</button>
-            <button class="day-btn" data-day="S">S</button>
-            <button class="day-btn" data-day="D">D</button>
-          </div>
-        </div>
-        <div class="quick-days">
-          <button onclick="quickDays(['L','M','X','J','V'])">L–V</button>
-          <button onclick="quickDays(['L','M','X','J','V','S','D'])">Todos</button>
-          <button onclick="quickDays(['L','X','V'])">L-X-V</button>
-          <button onclick="quickDays(['M','J','S'])">M-J-S</button>
-          <button onclick="quickDays(['S','D'])">Fin de semana</button>
-          <button onclick="quickDays([])">Limpiar</button>
-        </div>
-      </div>
-      <div id="mode-intervalo" class="freq-panel" style="display:none">
-        <div class="field">
-          <label>Repetir cada</label>
-          <div style="display:flex;align-items:center;gap:10px">
-            <input type="number" id="ed-interval" value="2" min="1" max="30" style="width:70px" oninput="updateFreqPreview()">
-            <span style="font-family:var(--font-mono);font-size:0.8rem;color:var(--muted)">días</span>
-          </div>
-        </div>
-        <div class="field">
-          <label>⚡ Primer día de riego <span style="color:var(--red);font-size:0.65rem">— obligatorio</span></label>
-          <input type="date" id="ed-cycle-start" style="border:2px solid var(--green)" oninput="updateFreqPreview()">
-          <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--amber);margin-top:4px">
-            ⚠ Si pones hoy, riega desde hoy. Si pones mañana, empieza mañana.
-          </div>
-        </div>
-      </div>
-      <div id="mode-manual" class="freq-panel" style="display:none">
-        <div style="font-size:0.72rem;font-family:var(--font-mono);color:var(--muted);padding:8px 0">
-          El operador activa el riego manualmente. Se registra el horario de referencia pero no genera conflictos automáticos.
-        </div>
-      </div>
-      <div class="field">
-        <label><span class="step-num">6</span> Notas</label>
-        <input type="text" id="ed-notes" placeholder="Ej: sector norte, verificar presión">
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn-primary" onclick="addProgram()">Agregar programa</button>
-        <button id="btn-cancelar" onclick="cancelEdit()" style="display:none;padding:10px 18px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:var(--font-mono);font-size:0.8rem;cursor:pointer">Cancelar</button>
-      </div>
-      <div id="ed-warning" style="margin-top:10px;font-family:var(--font-mono);font-size:0.72rem;color:var(--red);display:none"></div>
+      <button onclick="runOptimizer2()" style="padding:5px 12px;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.4);border-radius:8px;color:#fbbf24;font-family:var(--font-mono);font-size:0.68rem;font-weight:700;cursor:pointer">↺ Reanálizar</button>
     </div>
-    <div class="form-card">
-      <h3>ℹ️ Resumen de bomba</h3>
-      <div id="ed-pump-summary" style="font-size:0.78rem;line-height:1.7;color:var(--muted);font-family:var(--font-mono)">
-        Selecciona un sector para ver qué bomba usa y con quién la comparte.
-      </div>
-      <div id="ed-freq-preview" style="margin-top:16px;font-size:0.72rem;font-family:var(--font-mono);color:var(--muted)"></div>
+    <div id="ed-optimizer-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
+      <div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem">Cargando análisis…</div>
     </div>
+    <div id="ed-optimizer-proposal" style="display:none;padding:10px 14px;border-top:1px solid var(--border);background:var(--panel2)"></div>
   </div>
+
+  <!-- BLOQUE 2: Programas registrados + buscador -->
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
     <div class="section-title" style="margin:0">Programas registrados</div>
-    <input type="text" id="prog-search" placeholder="Buscar controlador o programa..." oninput="renderPrograms()"
-      style="padding:6px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-mono);font-size:0.72rem;width:220px;outline:none">
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="text" id="prog-search" placeholder="Buscar controlador o programa..." oninput="renderPrograms()"
+        style="padding:6px 12px;background:var(--panel);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-mono);font-size:0.72rem;width:220px;outline:none">
+      <button onclick="openEditorForm(null)" style="padding:6px 12px;background:var(--green);color:#000;border:none;border-radius:8px;font-family:var(--font-mono);font-size:0.72rem;font-weight:700;cursor:pointer">➕ Nuevo</button>
+    </div>
   </div>
-  <div class="programs-table">
+  <div class="programs-table" style="margin-bottom:16px">
     <div id="prog-list"></div>
   </div>
+
+  <!-- BLOQUE 3: Formulario de edición (oculto, se abre al presionar lápiz o "Nuevo") -->
+  <div id="ed-form-panel" style="display:none;border:1px solid var(--green);border-radius:12px;overflow:hidden;margin-bottom:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:rgba(34,197,94,0.08);border-bottom:1px solid var(--green)">
+      <div id="ed-form-title" style="font-weight:700;font-size:0.85rem;color:var(--green)">➕ Agregar programa de riego</div>
+      <button onclick="cancelEdit()" style="background:none;border:none;color:var(--muted);font-size:1.1rem;cursor:pointer;padding:0 4px">✕</button>
+    </div>
+    <div style="padding:16px 14px">
+      <div class="editor-grid">
+        <div class="form-card" style="border:none;padding:0;background:none">
+          <div class="field">
+            <label><span class="step-num">1</span> Controlador</label>
+            <select id="ed-sector" onchange="onControllerChange()"></select>
+          </div>
+          <div class="field" id="field-programa">
+            <label><span class="step-num">2</span> Nombre del programa</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <input type="text" id="ed-prog-nombre" placeholder="ej. A, B, PGA, Nocturno, Verano…"
+                style="flex:1;min-width:140px;padding:7px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:var(--font-mono);font-size:0.8rem;outline:none">
+              <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">o elige base:</div>
+              <div id="ed-programa-btns" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            </div>
+            <div id="ed-programa-desc" style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);margin-top:6px;line-height:1.5"></div>
+          </div>
+          <div class="field" id="field-zonas">
+            <label><span class="step-num">3</span> Zonas a regar</label>
+            <div id="ed-zonas-list" style="border:1px solid var(--border);border-radius:8px;overflow:hidden"></div>
+            <div style="display:flex;gap:8px;margin-top:6px">
+              <button onclick="selectAllZonas(true)"  style="font-size:0.65rem;font-family:var(--font-mono);padding:3px 8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer">Todas</button>
+              <button onclick="selectAllZonas(false)" style="font-size:0.65rem;font-family:var(--font-mono);padding:3px 8px;background:var(--panel2);border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer">Ninguna</button>
+            </div>
+          </div>
+          <div class="field">
+            <label><span class="step-num">4</span> Hora inicio</label>
+            <input type="time" id="ed-start" value="06:00">
+          </div>
+          <div class="field">
+            <label>Duración total</label>
+            <div style="font-family:var(--font-mono);font-size:0.85rem;color:var(--green);padding:6px 0" id="ed-dur-total">0 min — selecciona zonas</div>
+            <input type="hidden" id="ed-dur" value="0">
+          </div>
+          <div class="field">
+            <label><span class="step-num">5</span> Frecuencia</label>
+            <div class="freq-tabs" id="freq-tabs">
+              <button class="freq-tab active" onclick="setFreqMode('dias',this)">Días de la semana</button>
+              <button class="freq-tab" onclick="setFreqMode('intervalo',this)">Cada N días</button>
+              <button class="freq-tab" onclick="setFreqMode('manual',this)">Manual</button>
+            </div>
+          </div>
+          <div id="mode-dias" class="freq-panel">
+            <div class="field" style="margin-bottom:6px">
+              <label>Selecciona días</label>
+              <div class="day-picker" id="day-picker">
+                <button class="day-btn" data-day="L">L</button>
+                <button class="day-btn" data-day="M">M</button>
+                <button class="day-btn" data-day="X">X</button>
+                <button class="day-btn" data-day="J">J</button>
+                <button class="day-btn" data-day="V">V</button>
+                <button class="day-btn" data-day="S">S</button>
+                <button class="day-btn" data-day="D">D</button>
+              </div>
+            </div>
+            <div class="quick-days">
+              <button onclick="quickDays(['L','M','X','J','V'])">L–V</button>
+              <button onclick="quickDays(['L','M','X','J','V','S','D'])">Todos</button>
+              <button onclick="quickDays(['L','X','V'])">L-X-V</button>
+              <button onclick="quickDays(['M','J','S'])">M-J-S</button>
+              <button onclick="quickDays(['S','D'])">Fin de semana</button>
+              <button onclick="quickDays([])">Limpiar</button>
+            </div>
+          </div>
+          <div id="mode-intervalo" class="freq-panel" style="display:none">
+            <div class="field">
+              <label>Repetir cada</label>
+              <div style="display:flex;align-items:center;gap:10px">
+                <input type="number" id="ed-interval" value="2" min="1" max="30" style="width:70px" oninput="updateFreqPreview()">
+                <span style="font-family:var(--font-mono);font-size:0.8rem;color:var(--muted)">días</span>
+              </div>
+            </div>
+            <div class="field">
+              <label>⚡ Primer día de riego <span style="color:var(--red);font-size:0.65rem">— obligatorio</span></label>
+              <input type="date" id="ed-cycle-start" style="border:2px solid var(--green)" oninput="updateFreqPreview()">
+              <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--amber);margin-top:4px">
+                ⚠ Si pones hoy, riega desde hoy. Si pones mañana, empieza mañana.
+              </div>
+            </div>
+          </div>
+          <div id="mode-manual" class="freq-panel" style="display:none">
+            <div style="font-size:0.72rem;font-family:var(--font-mono);color:var(--muted);padding:8px 0">
+              El operador activa el riego manualmente. Se registra el horario de referencia pero no genera conflictos automáticos.
+            </div>
+          </div>
+          <div class="field">
+            <label><span class="step-num">6</span> Notas</label>
+            <input type="text" id="ed-notes" placeholder="Ej: sector norte, verificar presión">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-primary" onclick="addProgram()">Guardar programa</button>
+            <button id="btn-cancelar" onclick="cancelEdit()" style="padding:10px 18px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:var(--font-mono);font-size:0.8rem;cursor:pointer">Cancelar</button>
+          </div>
+          <div id="ed-warning" style="margin-top:10px;font-family:var(--font-mono);font-size:0.72rem;color:var(--red);display:none"></div>
+        </div>
+        <div class="form-card" style="border:none;padding:0;background:none">
+          <div style="font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">ℹ️ Bomba asignada a este controlador</div>
+          <div id="ed-pump-summary" style="font-size:0.78rem;line-height:1.7;color:var(--muted);font-family:var(--font-mono)">
+            Selecciona un controlador para ver su bomba.
+          </div>
+          <div id="ed-freq-preview" style="margin-top:16px;font-size:0.72rem;font-family:var(--font-mono);color:var(--muted)"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div>
 <div class="pane" id="pane-controladores">
   <div class="stats-row" id="ctrl-stats"></div>
@@ -2224,7 +2254,7 @@ function showTab(id) {
   if (id === "pmr")           buildPMR();
   if (id === "wifi")          buildWifi();
   if (id === "conflictos")    buildConflictos();
-  if (id === "editor")        { if (!editorInitialized) { buildEditor(); editorInitialized = true; } else { renderPrograms(); } }
+  if (id === "editor")        { if (!editorInitialized) { buildEditor(); editorInitialized = true; } else { renderPrograms(); runOptimizer2(); } }
   if (id === "controladores") { ctrlCanalFilter = "all"; buildControllers(); }
   if (id === "config")        buildConfig();
   if (id === "reportes") {
@@ -3371,6 +3401,7 @@ function buildEditor() {
   onControllerChange();
   updateFreqPreview();
   renderPrograms();
+  runOptimizer2(); // diagnóstico automático al entrar
   var today = new Date();
   var iso = today.getFullYear() + "-" + (today.getMonth() < 9 ? "0" : "") + (today.getMonth()+1) + "-" + (today.getDate() < 10 ? "0" : "") + today.getDate();
   var cs = document.getElementById("ed-cycle-start");
@@ -3799,6 +3830,14 @@ function addProgram() {
   buildDateNav();
   if (document.getElementById("pane-controladores").classList.contains("active")) buildControllers();
   saveToStorage();
+  // Cerrar formulario y relanzar diagnóstico al guardar
+  if (!conflictMsg) {
+    var formPanel = document.getElementById("ed-form-panel");
+    if (formPanel) formPanel.style.display = "none";
+    runOptimizer2();
+    var diagEl = document.getElementById("ed-optimizer-body");
+    if (diagEl) diagEl.scrollIntoView({ behavior:"smooth", block:"start" });
+  }
 }
 var editingId = null;
 function editProgram(id) {
@@ -3811,9 +3850,10 @@ function editProgram(id) {
   var cancelBtn = document.getElementById("btn-cancelar");
   if (cancelBtn) cancelBtn.style.display = "inline-block";
   renderPrograms();
-  var formCard = document.querySelector("#pane-editor .form-card");
-  if (formCard) formCard.scrollIntoView({ behavior: "smooth", block: "start" });
-  var h3 = document.querySelector("#pane-editor .form-card h3");
+  // Abrir el panel de formulario
+  var formPanel = document.getElementById("ed-form-panel");
+  if (formPanel) { formPanel.style.display = "block"; formPanel.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  var h3 = document.getElementById("ed-form-title");
   if (h3) h3.textContent = "✎ Editando programa";
   var btn = document.querySelector("#pane-editor .btn-primary");
   if (btn) btn.textContent = "Guardar cambios";
@@ -3870,17 +3910,157 @@ function editProgram(id) {
   updateFreqPreview();
   updatePumpSummary();
 }
+function openEditorForm(sectorN) {
+  var panel = document.getElementById("ed-form-panel");
+  var title = document.getElementById("ed-form-title");
+  if (!panel) return;
+  panel.style.display = "block";
+  // Si viene con sector preseleccionado (desde el lápiz de un programa), seleccionarlo
+  if (sectorN !== null && sectorN !== undefined) {
+    var sel = document.getElementById("ed-sector");
+    if (sel) sel.value = sectorN;
+    onControllerChange();
+  }
+  if (title) title.textContent = "➕ Agregar programa de riego";
+  var btn = document.querySelector("#pane-editor .btn-primary");
+  if (btn) btn.textContent = "Guardar programa";
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function cancelEdit() {
   editingId = null;
-  var h3 = document.querySelector("#pane-editor .form-card h3");
-  if (h3) h3.textContent = "➕ Agregar programa de riego";
+  var panel = document.getElementById("ed-form-panel");
+  if (panel) panel.style.display = "none";
+  var title = document.getElementById("ed-form-title");
+  if (title) title.textContent = "➕ Agregar programa de riego";
   var btn = document.querySelector("#pane-editor .btn-primary");
-  if (btn) btn.textContent = "Agregar programa";
-  var cancelBtn = document.getElementById("btn-cancelar");
-  if (cancelBtn) cancelBtn.style.display = "none";
+  if (btn) btn.textContent = "Guardar programa";
   var warn = document.getElementById("ed-warning");
   if (warn) { warn.style.display = "none"; warn.textContent = ""; }
-  renderPrograms(); // quita el resaltado
+  renderPrograms();
+  runOptimizer2(); // reanálizar al cerrar
+}
+
+// Versión del optimizador integrada en la pestaña PROGRAMAR
+function runOptimizer2() {
+  var body   = document.getElementById("ed-optimizer-body");
+  var propEl = document.getElementById("ed-optimizer-proposal");
+  if (!body) return;
+  propEl.style.display = "none";
+  propEl.innerHTML = "";
+
+  if (PUMP_GROUPS.length === 0) {
+    body.innerHTML = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay grupos de bomba definidos. Ve a Config → Grupos de bomba.</div>';
+    return;
+  }
+
+  var html = "";
+  var allProposals2 = [];
+  var hayConflictos = false;
+
+  for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+    var g = PUMP_GROUPS[gi];
+    if (g.sectors.length < 2) continue;
+    var badgeColors = [
+      {bg:"#fac775",color:"#633806"},{bg:"#9FE1CB",color:"#04342C"},
+      {bg:"#CECBF6",color:"#26215C"},{bg:"#F4C0D1",color:"#4B1528"}
+    ];
+    var bc = badgeColors[gi % badgeColors.length];
+
+    var conflictosDia = [];
+    for (var d = 0; d < 7; d++) {
+      var pairsConflicto = [];
+      for (var si = 0; si < g.sectors.length; si++) {
+        for (var sj = si + 1; sj < g.sectors.length; sj++) {
+          var sA = g.sectors[si];
+          var sB = g.sectors[sj];
+          if (ctrlEarliestStart(sA, d) === null || ctrlEarliestStart(sB, d) === null) continue;
+          if (sectorsOverlapOnDay(sA, sB, d)) {
+            pairsConflicto.push({ sA:sA, sB:sB, nameA:g.names[si]||"N°"+sA, nameB:g.names[sj]||"N°"+sB });
+          }
+        }
+      }
+      if (pairsConflicto.length > 0) conflictosDia.push({ dayIdx:d, pairs:pairsConflicto });
+    }
+
+    html += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;background:var(--panel2);border:1px solid var(--border);border-radius:8px">';
+    html += '<div style="width:26px;height:26px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">' + (g.icon || "?") + '</div>';
+    html += '<div style="flex:1;min-width:0">';
+    html += '<div style="font-weight:700;font-size:0.78rem;margin-bottom:3px">' + g.name + (g.hp ? ' · ' + g.hp + ' HP' : '') + '</div>';
+
+    if (conflictosDia.length === 0) {
+      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">✓ Sin conflictos en ningún día</div>';
+    } else {
+      hayConflictos = true;
+      for (var ci2 = 0; ci2 < conflictosDia.length; ci2++) {
+        var conf = conflictosDia[ci2];
+        for (var pi2 = 0; pi2 < conf.pairs.length; pi2++) {
+          var pr = conf.pairs[pi2];
+          var endA = ctrlLatestEnd(pr.sA, conf.dayIdx);
+          var startB = ctrlEarliestStart(pr.sB, conf.dayIdx);
+          var solapMin = (endA + 15) - startB;
+          var proposed = proposedStart(pr.sA, pr.sB, conf.dayIdx);
+          allProposals2.push({ groupName:g.name, dayIdx:conf.dayIdx, sA:pr.sA, sB:pr.sB, nameA:pr.nameA, nameB:pr.nameB, proposed:proposed, target:"ed" });
+          var propIdx2 = allProposals2.length - 1;
+          html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding:5px 8px;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:6px">';
+          html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--amber)">';
+          html += dayName(conf.dayIdx) + ' — N°' + pr.sB + ' ' + pr.nameB + ' traslapa ' + solapMin + ' min · → mover a ' + fmtMin(proposed);
+          html += '</div>';
+          html += '<button onclick="showProposal2(' + propIdx2 + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid var(--border);border-radius:5px;color:var(--amber);font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Aplicar</button>';
+          html += '</div>';
+        }
+      }
+    }
+    html += '</div></div>';
+  }
+
+  if (!hayConflictos && html !== "") {
+    // Envolver con resumen positivo
+    body.innerHTML = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Todos los programas están optimizados. No hay traslapes entre bombas compartidas.</div>' + html;
+  } else {
+    body.innerHTML = html || '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">Sin grupos de bomba con más de un controlador.</div>';
+  }
+  window._optimizerProposals2 = allProposals2;
+}
+
+function showProposal2(idx) {
+  var allProposals2 = window._optimizerProposals2 || [];
+  var pr = allProposals2[idx];
+  if (!pr) return;
+  var propEl = document.getElementById("ed-optimizer-proposal");
+  propEl.style.display = "block";
+  var currentStart = ctrlEarliestStart(pr.sB, pr.dayIdx);
+  var html = '<div style="font-size:0.72rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em">Propuesta · ' + dayName(pr.dayIdx) + '</div>';
+  html += '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">';
+  html += '<div style="font-size:0.82rem;color:var(--text)">Mover <strong>N°' + pr.sB + ' ' + pr.nameB + '</strong> de <span style="color:#ef4444">' + fmtMin(currentStart) + '</span> → <span style="color:#22c55e">' + fmtMin(pr.proposed) + '</span></div>';
+  html += '<div style="display:flex;gap:8px">';
+  html += '<button onclick="applyProposal2(' + idx + ')" style="padding:6px 14px;background:var(--green);color:#000;border:none;border-radius:8px;font-family:var(--font-mono);font-size:0.72rem;font-weight:700;cursor:pointer">✓ Confirmar</button>';
+  html += '<button onclick="document.getElementById(\'ed-optimizer-proposal\').style.display=\'none\'" style="padding:6px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:var(--font-mono);font-size:0.72rem;cursor:pointer">Cancelar</button>';
+  html += '</div></div>';
+  propEl.innerHTML = html;
+  propEl.scrollIntoView({ behavior:"smooth", block:"nearest" });
+}
+
+function applyProposal2(idx) {
+  var allProposals2 = window._optimizerProposals2 || [];
+  var pr = allProposals2[idx];
+  if (!pr) return;
+  if (!confirm("¿Mover N°" + pr.sB + " " + pr.nameB + " los " + dayName(pr.dayIdx) + " a las " + fmtMin(pr.proposed) + "?")) return;
+  var currentEarliest = ctrlEarliestStart(pr.sB, pr.dayIdx);
+  if (currentEarliest === null) return;
+  var offset = pr.proposed - currentEarliest;
+  var DAY_KEYS = ["D","L","M","X","J","V","S"];
+  var dayKey = DAY_KEYS[pr.dayIdx];
+  for (var i = 0; i < PROGRAMS.length; i++) {
+    var p = PROGRAMS[i];
+    if (p.sectorN !== pr.sB) continue;
+    var runsThisDay = false;
+    for (var d = 0; d < p.days.length; d++) { if (p.days[d] === dayKey) { runsThisDay = true; break; } }
+    if (runsThisDay) p.start = ((p.start + offset) % 1440 + 1440) % 1440;
+  }
+  saveToStorage();
+  renderPrograms();
+  runOptimizer2();
 }
 // ── Eliminar programa con confirmación + undo ─────────────────────────────
 var _deleteProgramUndo = null; // { id, program, timer }
