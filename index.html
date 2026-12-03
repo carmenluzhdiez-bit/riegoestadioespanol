@@ -4599,14 +4599,36 @@ function showProposal2(idx) {
   if (!pr) return;
   var propEl = document.getElementById("ed-optimizer-proposal");
   propEl.style.display = "block";
-  var currentStart = ctrlEarliestStart(pr.sB, pr.dayIdx);
-  var html = '<div style="font-size:0.72rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em">Propuesta · ' + dayName(pr.dayIdx) + '</div>';
+  // Calcular inicio actual del sector sB en la fecha concreta
+  var dateObj = pr.dateObj;
+  var currentStart = null;
+  for (var i = 0; i < PROGRAMS.length; i++) {
+    var p = PROGRAMS[i];
+    if (p.sectorN !== pr.sB) continue;
+    // programRunsOnDateObj no está disponible fuera de runOptimizer2, usamos lógica inline
+    var corre = false;
+    if (p.freqMode === "dias") {
+      var dow7 = dateObj.getDay();
+      var letter = ["D","L","M","X","J","V","S"][dow7];
+      corre = (p.days||[]).indexOf(letter) >= 0;
+    } else if (p.freqMode === "intervalo" && p.cycleStart && p.interval) {
+      var base = new Date(p.cycleStart + "T00:00:00");
+      var diff = Math.round((dateObj - base) / 86400000);
+      corre = diff >= 0 && (diff % p.interval === 0);
+    }
+    if (corre && (currentStart === null || p.start < currentStart)) currentStart = p.start;
+  }
+  var months = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+  var days7 = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+  var fechaStr = days7[dateObj.getDay()] + " " + dateObj.getDate() + " " + months[dateObj.getMonth()];
+  var html = '<div style="font-size:0.72rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em">Propuesta · ' + fechaStr + '</div>';
   html += '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">';
   html += '<div style="font-size:0.82rem;color:var(--text)">Mover <strong>N°' + pr.sB + ' ' + pr.nameB + '</strong> de <span style="color:#ef4444">' + fmtMin(currentStart) + '</span> → <span style="color:#22c55e">' + fmtMin(pr.proposed) + '</span></div>';
   html += '<div style="display:flex;gap:8px">';
   html += '<button onclick="applyProposal2(' + idx + ')" style="padding:6px 14px;background:var(--green);color:#000;border:none;border-radius:8px;font-family:var(--font-mono);font-size:0.72rem;font-weight:700;cursor:pointer">✓ Confirmar</button>';
   html += '<button onclick="document.getElementById(\'ed-optimizer-proposal\').style.display=\'none\'" style="padding:6px 12px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;color:var(--muted);font-family:var(--font-mono);font-size:0.72rem;cursor:pointer">Cancelar</button>';
   html += '</div></div>';
+  html += '<div style="font-size:0.62rem;color:var(--muted);margin-top:6px">⚠ Se ajustará el horario base del programa. Aplica a todos los días en que corre.</div>';
   propEl.innerHTML = html;
   propEl.scrollIntoView({ behavior:"smooth", block:"nearest" });
 }
@@ -4615,18 +4637,24 @@ function applyProposal2(idx) {
   var allProposals2 = window._optimizerProposals2 || [];
   var pr = allProposals2[idx];
   if (!pr) return;
-  if (!confirm("¿Mover N°" + pr.sB + " " + pr.nameB + " los " + dayName(pr.dayIdx) + " a las " + fmtMin(pr.proposed) + "?")) return;
-  var currentEarliest = ctrlEarliestStart(pr.sB, pr.dayIdx);
-  if (currentEarliest === null) return;
-  var offset = pr.proposed - currentEarliest;
-  var DAY_KEYS = ["D","L","M","X","J","V","S"];
-  var dayKey = DAY_KEYS[pr.dayIdx];
+  var months = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+  var days7 = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+  var fechaStr = days7[pr.dateObj.getDay()] + " " + pr.dateObj.getDate() + " " + months[pr.dateObj.getMonth()];
+  if (!confirm("¿Mover N°" + pr.sB + " " + pr.nameB + " (" + fechaStr + ") a las " + fmtMin(pr.proposed) + "?\n\nEsto ajusta el horario base del programa y afecta todos los días en que corre.")) return;
+  // Calcular el offset desde el inicio actual del sector sB
+  var currentEarliest = null;
   for (var i = 0; i < PROGRAMS.length; i++) {
     var p = PROGRAMS[i];
     if (p.sectorN !== pr.sB) continue;
-    var runsThisDay = false;
-    for (var d = 0; d < p.days.length; d++) { if (p.days[d] === dayKey) { runsThisDay = true; break; } }
-    if (runsThisDay) p.start = ((p.start + offset) % 1440 + 1440) % 1440;
+    if (currentEarliest === null || p.start < currentEarliest) currentEarliest = p.start;
+  }
+  if (currentEarliest === null) return;
+  var offset = pr.proposed - currentEarliest;
+  // Mover todos los programas del sector sB
+  for (var j = 0; j < PROGRAMS.length; j++) {
+    if (PROGRAMS[j].sectorN === pr.sB) {
+      PROGRAMS[j].start = ((PROGRAMS[j].start + offset) % 1440 + 1440) % 1440;
+    }
   }
   saveToStorage();
   renderPrograms();
