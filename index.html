@@ -1980,6 +1980,24 @@ function ctrlLatestEnd(sectorN, dayIdx) {
   return latest === -1 ? null : latest;
 }
 
+// Devuelve los pares de programas que se solapan entre dos sectores en un día (con 15 min buffer)
+function overlapingPrograms(sA, sB, dayIdx) {
+  var progsA = PROGRAMS.filter(function(p){ return p.sectorN === sA && programRunsOnDay(p, dayIdx); });
+  var progsB = PROGRAMS.filter(function(p){ return p.sectorN === sB && programRunsOnDay(p, dayIdx); });
+  var result = [];
+  for (var i = 0; i < progsA.length; i++) {
+    for (var j = 0; j < progsB.length; j++) {
+      var pA = progsA[i], pB = progsB[j];
+      var eA = pA.start + pA.dur;
+      var eB = pB.start + pB.dur;
+      if (pA.start < eB + 15 && pB.start < eA + 15) {
+        result.push({ pA:pA, pB:pB });
+      }
+    }
+  }
+  return result;
+}
+
 // Detecta si dos sectores se solapan en un día dado
 function sectorsOverlapOnDay(sA, sB, dayIdx) {
   var startA = ctrlEarliestStart(sA, dayIdx);
@@ -2007,6 +2025,93 @@ function proposedStart(sA, sB, dayIdx) {
   var endA = ctrlLatestEnd(sA, dayIdx);
   if (endA === null) return null;
   return endA + 15;
+}
+
+// Ventana nocturna ideal: 22:00–07:00 (minutos: 1320–1440 ó 0–420)
+var NIGHT_START = 22 * 60; // 1320
+var NIGHT_END   = 7  * 60; // 420
+
+// Dice si un rango [start, end] está COMPLETAMENTE dentro de la ventana nocturna
+function isNocturno(start, end) {
+  // Ventana nocturna cruza medianoche: 1320..1440 ∪ 0..420
+  function inWindow(m) {
+    return m >= NIGHT_START || m <= NIGHT_END;
+  }
+  // Verificar cada punto del bloque (simplificado: inicio, fin y medianoche si cruza)
+  if (!inWindow(start % 1440)) return false;
+  if (!inWindow(end   % 1440)) return false;
+  return true;
+}
+
+// Devuelve el earliest start y latest end de un PUMP_GROUP en un día
+// (considera todos sus sectores)
+function groupEarliestStart(pg, dayIdx) {
+  var earliest = 9999;
+  for (var i = 0; i < pg.sectors.length; i++) {
+    var s = ctrlEarliestStart(pg.sectors[i], dayIdx);
+    if (s !== null && s < earliest) earliest = s;
+  }
+  return earliest === 9999 ? null : earliest;
+}
+function groupLatestEnd(pg, dayIdx) {
+  var latest = -1;
+  for (var i = 0; i < pg.sectors.length; i++) {
+    var e = ctrlLatestEnd(pg.sectors[i], dayIdx);
+    if (e !== null && e > latest) latest = e;
+  }
+  return latest === -1 ? null : latest;
+}
+
+// Detecta si dos PUMP_GROUPS se solapan en un día (con buffer 15 min)
+function groupsOverlapOnDay(pgA, pgB, dayIdx) {
+  var startA = groupEarliestStart(pgA, dayIdx);
+  var endA   = groupLatestEnd(pgA, dayIdx);
+  var startB = groupEarliestStart(pgB, dayIdx);
+  var endB   = groupLatestEnd(pgB, dayIdx);
+  if (startA === null || startB === null) return false;
+  return startA < endB + 15 && startB < endA + 15;
+}
+
+// Construye la grilla horaria semanal (retorna HTML)
+function buildGrillaHoraria(allGroups) {
+  var days = [0,1,2,3,4,5,6]; // Dom..Sáb
+  var TOTAL_MIN = 24 * 60;
+
+  // Paleta de colores por grupo
+  var palette = ["#fac775","#9FE1CB","#CECBF6","#F4C0D1","#A5D6A7","#80DEEA","#FFB3B3","#B3D4FF"];
+
+  var html = '<div style="overflow-x:auto;margin-top:4px">';
+  html += '<table style="width:100%;border-collapse:collapse;font-size:0.6rem;font-family:var(--font-mono)">';
+
+  // Encabezado días
+  html += '<tr><td style="padding:2px 4px;color:var(--muted);font-size:0.6rem">Bomba</td>';
+  for (var d = 0; d < 7; d++) {
+    html += '<td style="padding:2px 4px;text-align:center;color:var(--muted)">' + dayName(d) + '</td>';
+  }
+  html += '</tr>';
+
+  for (var gi = 0; gi < allGroups.length; gi++) {
+    var pg = allGroups[gi];
+    var color = palette[gi % palette.length];
+    html += '<tr>';
+    html += '<td style="padding:2px 4px;white-space:nowrap;color:var(--fg);font-weight:600">' + (pg.icon || "?") + ' ' + pg.name + '</td>';
+    for (var d = 0; d < 7; d++) {
+      var s = groupEarliestStart(pg, d);
+      var e = groupLatestEnd(pg, d);
+      if (s === null) {
+        html += '<td style="padding:2px 4px;text-align:center;color:var(--muted)">—</td>';
+      } else {
+        var fuera = !isNocturno(s, e);
+        var cell = fmtMin(s) + '–' + fmtMin(e);
+        var bg = fuera ? 'rgba(239,68,68,0.15)' : 'rgba(74,222,128,0.1)';
+        var clr = fuera ? '#f87171' : '#4ade80';
+        html += '<td style="padding:2px 4px;text-align:center;background:' + bg + ';border-radius:3px;color:' + clr + ';white-space:nowrap">' + cell + '</td>';
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</table></div>';
+  return html;
 }
 
 function runOptimizer() {
@@ -2085,14 +2190,25 @@ function runOptimizer() {
           var startB = ctrlEarliestStart(pr.sB, conf.dayIdx);
           var solapMin = (endA + 15) - startB;
           var proposed = proposedStart(pr.sA, pr.sB, conf.dayIdx);
+          var progPairsPMR = overlapingPrograms(pr.sA, pr.sB, conf.dayIdx);
           allProposals.push({ groupName:g.name, groupId:g.id, dayIdx:conf.dayIdx, sA:pr.sA, sB:pr.sB, nameA:pr.nameA, nameB:pr.nameB, proposed:proposed });
-          html += '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 10px;background:rgba(217,119,6,0.08);border:1px solid rgba(217,119,6,0.25);border-radius:8px">';
-          html += '<div>';
-          html += '<div style="font-size:0.72rem;color:var(--amber);font-weight:700;margin-bottom:2px">' + dayName(conf.dayIdx) + ' — N°' + pr.sA + ' ' + pr.nameA + ' ↔ N°' + pr.sB + ' ' + pr.nameB + '</div>';
-          html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">Traslape aprox. ' + solapMin + ' min · Propuesta: mover N°' + pr.sB + ' a las ' + fmtMin(proposed) + '</div>';
-          html += '</div>';
           var propIdx = allProposals.length - 1;
+          html += '<div style="padding:7px 10px;background:rgba(217,119,6,0.08);border:1px solid rgba(217,119,6,0.25);border-radius:8px">';
+          html += '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:4px">';
+          html += '<div style="font-size:0.72rem;color:var(--amber);font-weight:700">' + dayName(conf.dayIdx) + ' — N°' + pr.sA + ' ' + pr.nameA + ' ↔ N°' + pr.sB + ' ' + pr.nameB + '</div>';
           html += '<button onclick="showProposal(' + propIdx + ')" style="flex-shrink:0;padding:4px 10px;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--amber);font-family:var(--font-mono);font-size:0.65rem;cursor:pointer;white-space:nowrap">Ver propuesta</button>';
+          html += '</div>';
+          html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:3px">Traslape aprox. ' + solapMin + ' min · Propuesta: mover N°' + pr.sB + ' a las ' + fmtMin(proposed) + '</div>';
+          // Programas concretos que se solapan
+          for (var ppPMR = 0; ppPMR < progPairsPMR.length; ppPMR++) {
+            var pAp = progPairsPMR[ppPMR].pA, pBp = progPairsPMR[ppPMR].pB;
+            var nAp = pAp.nombre || pAp.name || ('Prog. ' + fmtMin(pAp.start));
+            var nBp = pBp.nombre || pBp.name || ('Prog. ' + fmtMin(pBp.start));
+            html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);padding-left:4px;margin-top:2px">';
+            html += '↳ <span style="color:#fcd34d">"' + nAp + '"</span> (' + fmtMin(pAp.start) + '–' + fmtMin(pAp.start+pAp.dur) + ')';
+            html += ' vs <span style="color:#fcd34d">"' + nBp + '"</span> (' + fmtMin(pBp.start) + '–' + fmtMin(pBp.start+pBp.dur) + ')';
+            html += '</div>';
+          }
           html += '</div>';
         }
       }
@@ -4013,13 +4129,25 @@ function runOptimizer2() {
           var startB = ctrlEarliestStart(pr.sB, conf.dayIdx);
           var solapMin = (endA !== null && startB !== null) ? Math.max(0, (endA + 15) - startB) : 0;
           var proposed = proposedStart(pr.sA, pr.sB, conf.dayIdx);
+          // Obtener programas concretos que se traslapan
+          var progPairs = overlapingPrograms(pr.sA, pr.sB, conf.dayIdx);
           allProposals2.push({ groupName:g.name, dayIdx:conf.dayIdx, sA:pr.sA, sB:pr.sB, nameA:pr.nameA, nameB:pr.nameB, proposed:proposed, target:"ed" });
           var propIdx2 = allProposals2.length - 1;
-          html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding:5px 8px;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:6px">';
-          html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--amber)">';
-          html += '⚠ ' + dayName(conf.dayIdx) + ' — N°' + pr.sB + ' ' + pr.nameB + ' traslapa ' + solapMin + ' min → mover a ' + fmtMin(proposed);
-          html += '</div>';
+          html += '<div style="margin-top:4px;padding:6px 8px;background:rgba(217,119,6,0.1);border:1px solid rgba(217,119,6,0.3);border-radius:6px">';
+          html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px">';
+          html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--amber)">⚠ ' + dayName(conf.dayIdx) + ' — traslape de ' + solapMin + ' min · mover N°' + pr.sB + ' a ' + fmtMin(proposed) + '</div>';
           html += '<button onclick="showProposal2(' + propIdx2 + ')" style="flex-shrink:0;padding:3px 8px;background:var(--panel);border:1px solid var(--border);border-radius:5px;color:var(--amber);font-family:var(--font-mono);font-size:0.62rem;cursor:pointer;white-space:nowrap">Ver</button>';
+          html += '</div>';
+          // Detalle por programa
+          for (var pp = 0; pp < progPairs.length; pp++) {
+            var pA2 = progPairs[pp].pA, pB2 = progPairs[pp].pB;
+            var nA2 = pA2.nombre || pA2.name || ('Prog. ' + fmtMin(pA2.start));
+            var nB2 = pB2.nombre || pB2.name || ('Prog. ' + fmtMin(pB2.start));
+            html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);margin-top:3px;padding-left:4px">';
+            html += '↳ <span style="color:#fcd34d">"' + nA2 + '"</span> (' + fmtMin(pA2.start) + '–' + fmtMin(pA2.start+pA2.dur) + ')';
+            html += ' vs <span style="color:#fcd34d">"' + nB2 + '"</span> (' + fmtMin(pB2.start) + '–' + fmtMin(pB2.start+pB2.dur) + ')';
+            html += '</div>';
+          }
           html += '</div>';
         }
       }
@@ -4065,15 +4193,120 @@ function runOptimizer2() {
     }
   }
 
+  // ── SECCIÓN 4: Traslapes entre BOMBAS DISTINTAS (inter-bomba) ──
+  var allPGs = PUMP_GROUPS.slice(); // todos los grupos
+  var interConflictos = [];
+  for (var pgA_i = 0; pgA_i < allPGs.length; pgA_i++) {
+    for (var pgB_i = pgA_i + 1; pgB_i < allPGs.length; pgB_i++) {
+      var pgA = allPGs[pgA_i];
+      var pgB = allPGs[pgB_i];
+      for (var di4 = 0; di4 < 7; di4++) {
+        if (groupsOverlapOnDay(pgA, pgB, di4)) {
+          var sA4 = groupEarliestStart(pgA, di4);
+          var eA4 = groupLatestEnd(pgA, di4);
+          var sB4 = groupEarliestStart(pgB, di4);
+          var eB4 = groupLatestEnd(pgB, di4);
+          var solap4 = Math.max(0, Math.min(eA4, eB4) - Math.max(sA4, sB4));
+          interConflictos.push({ pgA:pgA, pgB:pgB, dayIdx:di4, sA:sA4, eA:eA4, sB:sB4, eB:eB4, solapMin:solap4 });
+        }
+      }
+    }
+  }
+
+  if (interConflictos.length > 0) {
+    hayConflictos = true;
+    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">⚡ Traslapes entre bombas distintas</div>';
+    html += '<div style="font-size:0.65rem;color:var(--muted);margin-bottom:6px">Dos bombas distintas operando al mismo tiempo — afecta presión de red.</div>';
+    for (var ic = 0; ic < interConflictos.length; ic++) {
+      var ico = interConflictos[ic];
+      html += '<div style="padding:6px 10px;margin-bottom:6px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:8px">';
+      // Línea resumen
+      html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">';
+      html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:#f87171">';
+      html += '⚡ ' + dayName(ico.dayIdx) + ' — ' + ico.pgA.name + ' y ' + ico.pgB.name + ' operan juntas · ' + ico.solapMin + ' min de solape';
+      html += '</div>';
+      html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);white-space:nowrap">→ mover ' + ico.pgB.name + ' a ' + fmtMin(ico.eA + 15) + '</div>';
+      html += '</div>';
+      // Detalle por par de sectores + programas
+      for (var pgAs = 0; pgAs < ico.pgA.sectors.length; pgAs++) {
+        for (var pgBs = 0; pgBs < ico.pgB.sectors.length; pgBs++) {
+          var sAi = ico.pgA.sectors[pgAs], sBi = ico.pgB.sectors[pgBs];
+          var nameAi = ico.pgA.names[pgAs] || ('N°'+sAi);
+          var nameBi = ico.pgB.names[pgBs] || ('N°'+sBi);
+          var ppairs = overlapingPrograms(sAi, sBi, ico.dayIdx);
+          for (var pp2 = 0; pp2 < ppairs.length; pp2++) {
+            var pA3 = ppairs[pp2].pA, pB3 = ppairs[pp2].pB;
+            var nA3 = pA3.nombre || pA3.name || ('Prog. ' + fmtMin(pA3.start));
+            var nB3 = pB3.nombre || pB3.name || ('Prog. ' + fmtMin(pB3.start));
+            html += '<div style="font-size:0.62rem;font-family:var(--font-mono);color:var(--muted);padding-left:4px;margin-top:2px">';
+            html += '↳ N°' + sAi + ' <span style="color:#fca5a5">"' + nA3 + '"</span> (' + fmtMin(pA3.start) + '–' + fmtMin(pA3.start+pA3.dur) + ')';
+            html += ' vs N°' + sBi + ' <span style="color:#fca5a5">"' + nB3 + '"</span> (' + fmtMin(pB3.start) + '–' + fmtMin(pB3.start+pB3.dur) + ')';
+            html += '</div>';
+          }
+        }
+      }
+      html += '</div>';
+    }
+  } else if (allPGs.length >= 2) {
+    html += '<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;margin-top:10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:8px">';
+    html += '<span style="font-size:0.75rem">✓</span>';
+    html += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">Ninguna bomba opera simultáneamente con otra · Buffer ≥15 min respetado</span>';
+    html += '</div>';
+  }
+
+  // ── SECCIÓN 5: Horario nocturno — aviso de bombas fuera de 22:00–07:00 ──
+  var fueraNoche = [];
+  for (var pgN_i = 0; pgN_i < allPGs.length; pgN_i++) {
+    var pgN = allPGs[pgN_i];
+    var diasFuera = [];
+    for (var dN = 0; dN < 7; dN++) {
+      var sN2 = groupEarliestStart(pgN, dN);
+      var eN2 = groupLatestEnd(pgN, dN);
+      if (sN2 === null) continue;
+      if (!isNocturno(sN2, eN2)) {
+        diasFuera.push({ dayIdx:dN, start:sN2, end:eN2 });
+      }
+    }
+    if (diasFuera.length > 0) fueraNoche.push({ pg:pgN, dias:diasFuera });
+  }
+
+  html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">🌙 Ventana nocturna 22:00–07:00</div>';
+  if (fueraNoche.length === 0 && allPGs.length > 0) {
+    html += '<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:8px">';
+    html += '<span style="font-size:0.75rem">🌙</span>';
+    html += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:#4ade80">Todos los riegos están dentro del horario nocturno ✓</span>';
+    html += '</div>';
+  } else {
+    for (var fn = 0; fn < fueraNoche.length; fn++) {
+      var fno = fueraNoche[fn];
+      html += '<div style="padding:6px 10px;margin-bottom:4px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.25);border-radius:8px">';
+      html += '<div style="font-size:0.72rem;font-weight:600;color:#a5b4fc;margin-bottom:3px">' + fno.pg.name + '</div>';
+      for (var fd = 0; fd < fno.dias.length; fd++) {
+        var fdia = fno.dias[fd];
+        html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:#c4b5fd">';
+        html += '  ' + dayName(fdia.dayIdx) + ': ' + fmtMin(fdia.start) + '–' + fmtMin(fdia.end) + ' (fuera de ventana nocturna)';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+  }
+
+  // ── SECCIÓN 6: Grilla horaria semanal ──
+  if (allPGs.length > 0) {
+    html += '<div style="font-size:0.68rem;font-family:var(--font-mono);color:var(--muted);letter-spacing:0.04em;margin:12px 0 5px;text-transform:uppercase">📅 Grilla horaria semanal</div>';
+    html += '<div style="font-size:0.62rem;color:var(--muted);margin-bottom:4px">Verde = dentro de 22:00–07:00 · Rojo = fuera de ventana nocturna</div>';
+    html += buildGrillaHoraria(allPGs);
+  }
+
   if (html === "") {
     html = '<div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem;padding:4px">No hay controladores ni grupos definidos. Ve a Configuración.</div>';
   }
 
   var resumenBanner = "";
   if (hayConflictos) {
-    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:var(--amber);padding:4px 2px;margin-bottom:8px">⚠ Hay traslapes en bombas compartidas — revisa las sugerencias abajo.</div>';
-  } else if (gruposCompartidos.length > 0) {
-    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Sin traslapes entre bombas compartidas. Programación óptima.</div>';
+    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:var(--amber);padding:4px 2px;margin-bottom:8px">⚠ Se detectaron conflictos de programación — revisa las sugerencias abajo.</div>';
+  } else if (PUMP_GROUPS.length > 0) {
+    resumenBanner = '<div style="font-size:0.75rem;font-family:var(--font-mono);color:#4ade80;padding:4px 2px;margin-bottom:8px">✓ Sin traslapes entre bombas. Programación óptima.</div>';
   }
 
   body.innerHTML = resumenBanner + html;
