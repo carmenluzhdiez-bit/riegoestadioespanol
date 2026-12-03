@@ -1961,11 +1961,8 @@ function showTab(id) {
   if (id === "clima")         climaInit();
 }
 var STATUS_LABELS = {
-  "sin-confirmar": { label:"📋 Sin confirmar", bg:"#374151", color:"#9ca3af" },
-  "ejecutado":     { label:"✅ Ejecutado",      bg:"#14532d", color:"#4ade80" },
-  "cambios":       { label:"⚠️ Con cambios",    bg:"#78350f", color:"#fbbf24" },
-  "no-regado":     { label:"❌ No regado",       bg:"#7f1d1d", color:"#fca5a5" },
-  "lluvia":        { label:"🌧 Suspendido por lluvia", bg:"#1e3a5f", color:"#93c5fd" }
+  "sin-confirmar": { label:"📋 Sin novedad", bg:"#374151", color:"#9ca3af" },
+  "cambios":       { label:"⚠️ Con cambios",    bg:"#78350f", color:"#fbbf24" }
 };
 function getDayStatus(dateStr) {
   if (!HISTORY[dateStr]) return "sin-confirmar";
@@ -1988,7 +1985,7 @@ function buildDateNav() {
   for (var i = winEnd; i >= winStart; i--) {
     var active = (i === currentDateIdx) ? " active" : "";
     var st = getDayStatus(DATES[i]);
-    var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
+    var dot = st === "cambios" ? "⚠️" : "";
     html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
   }
   // Botón "ver fechas anteriores" al final
@@ -2009,7 +2006,7 @@ function showAllFutureDates() {
   for (var i = DATES.length - 1; i >= 0; i--) {
     var active = (i === currentDateIdx) ? " active" : "";
     var st = getDayStatus(DATES[i]);
-    var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
+    var dot = st === "cambios" ? "⚠️" : "";
     html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
   }
   html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
@@ -2024,42 +2021,40 @@ function selectDate(idx) {
   buildDateNav();
   buildScheduleForDate(idx);
 }
+var CAUSAS_CAMBIO = [
+  { val: "no-rego",    label: "No regó" },
+  { val: "lluvia",     label: "🌧 Lluvia" },
+  { val: "reparacion", label: "🔧 Cancelado por reparación" },
+  { val: "actividad",  label: "🏟 Cancelado por actividad" }
+];
 function buildHistoryPanel(dateStr) {
   var panel = document.getElementById("history-panel");
   var content = document.getElementById("history-panel-content");
   if (!panel || !content || currentRole !== "admin") { if(panel) panel.style.display="none"; return; }
   var st = getDayStatus(dateStr);
-  var stInfo = STATUS_LABELS[st];
+  var stInfo = STATUS_LABELS[st] || STATUS_LABELS["sin-confirmar"];
   var h = HISTORY[dateStr];
   var html = '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">';
   html += '<div style="font-family:var(--font-mono);font-size:0.75rem">';
   html += '<span style="background:' + stInfo.bg + ';color:' + stInfo.color + ';padding:2px 10px;border-radius:5px;font-weight:700">' + stInfo.label + '</span>';
-  if (h && h.confirmedAt) html += '<span style="color:var(--muted);font-size:0.62rem;margin-left:8px">Confirmado: ' + new Date(h.confirmedAt).toLocaleString("es-CL") + '</span>';
+  if (h && h.confirmedAt) html += '<span style="color:var(--muted);font-size:0.62rem;margin-left:8px">Editado: ' + new Date(h.confirmedAt).toLocaleString("es-CL") + '</span>';
   html += '</div>';
-  if (st !== "lluvia") {
-    html += '<button onclick="confirmDay(\'lluvia\')" style="padding:5px 12px;background:#1e3a5f;color:#93c5fd;border:1px solid #3b82f6;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">🌧 Suspender por lluvia</button>';
-  }
   html += '</div>';
-  if (st === "sin-confirmar") {
-    html += '<div style="border-top:1px solid var(--border);margin:10px 0 8px"></div>';
-    html += '<div style="font-family:var(--font-mono);font-size:0.62rem;color:var(--muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Confirmar ejecución del riego</div>';
-    html += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
-    html += '<button onclick="confirmDay(\'ejecutado\')" style="padding:5px 12px;background:var(--green);color:#000;border:none;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;font-weight:700;cursor:pointer">✅ Se regó según programa</button>';
-    html += '<button onclick="confirmDay(\'cambios\')" style="padding:5px 12px;background:#d97706;color:#000;border:none;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;font-weight:700;cursor:pointer">⚠️ Se regó con cambios</button>';
-    html += '<button onclick="confirmDay(\'no-regado\')" style="padding:5px 12px;background:#dc2626;color:#fff;border:none;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">❌ No se regó</button>';
-    html += '</div>';
-    // Suspensión preventiva por programa (sin confirmar ejecución)
-    html += '<div style="border-top:1px solid var(--border);margin:10px 0 8px"></div>';
-    html += '<div style="font-family:var(--font-mono);font-size:0.62rem;color:var(--muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em">Suspensión preventiva (antes del riego)</div>';
-    html += '<button onclick="openSuspenderPreventivoModal(\'' + dateStr + '\')" style="padding:5px 14px;background:#1e3a5f;color:#93c5fd;border:1px solid #3b82f6;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">⚙️ Suspender programas específicos</button>';
-    html += '<div style="font-family:var(--font-mono);font-size:0.62rem;color:var(--muted);margin-top:6px">Marca programas que NO deben regar este día, sin confirmar ejecución. Útil para anticipar suspensiones.</div>';
-  } else {
-    html += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">';
+  // Botones principales
+  html += '<div style="border-top:1px solid var(--border);margin:10px 0 8px"></div>';
+  html += '<div style="display:flex;gap:6px;flex-wrap:wrap">';
+  html += '<button onclick="openCambiosPanel(\'' + dateStr + '\')" style="padding:5px 14px;background:#78350f;color:#fbbf24;border:1px solid #d97706;border-radius:7px;font-family:var(--font-mono);font-size:0.7rem;font-weight:700;cursor:pointer">⚠️ Registrar cambios</button>';
+  if (st === "cambios") {
     html += '<button onclick="editDayHistory()" style="padding:5px 12px;background:var(--panel);border:1px solid var(--border);border-radius:7px;color:var(--blue);font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">✎ Editar registro</button>';
-    html += '<button onclick="unconfirmDay()" style="padding:5px 12px;background:var(--panel);border:1px solid var(--border);border-radius:7px;color:var(--muted);font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">↩ Deshacer</button>';
-    html += '</div>';
+    html += '<button onclick="unconfirmDay()" style="padding:5px 12px;background:var(--panel);border:1px solid var(--border);border-radius:7px;color:var(--muted);font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">↩ Limpiar registro</button>';
   }
-  if ((st === "cambios" || st === "ejecutado" || st === "lluvia") && h && h.entries && h.editMode) {
+  html += '</div>';
+  // Panel de cambios inline
+  if (h && h.cambiosMode) {
+    html += buildCambiosPanel(dateStr);
+  }
+  // Tabla de edición de registro (modo edición avanzada)
+  if (st === "cambios" && h && h.entries && h.editMode) {
     var idx = DATES.indexOf(dateStr);
     var currentProgs = idx >= 0 ? getProjectedEntries(idx) : [];
     var currentProgIds = {};
@@ -2074,9 +2069,146 @@ function buildHistoryPanel(dateStr) {
   content.innerHTML = html;
   panel.style.display = "block";
 }
+function openCambiosPanel(dateStr) {
+  if (!HISTORY[dateStr]) HISTORY[dateStr] = { status: "sin-confirmar", confirmedAt: new Date().toISOString(), entries: [], cambios: [] };
+  if (!HISTORY[dateStr].cambios) HISTORY[dateStr].cambios = [];
+  HISTORY[dateStr].cambiosMode = true;
+  buildHistoryPanel(dateStr);
+}
+function buildCambiosPanel(dateStr) {
+  var cambios = (HISTORY[dateStr] && HISTORY[dateStr].cambios) ? HISTORY[dateStr].cambios : [];
+  var idx = DATES.indexOf(dateStr);
+  var progs = idx >= 0 ? getProjectedEntries(idx) : [];
+  // Agrupar programas por controlador
+  var ctrlMap = {};
+  for (var i = 0; i < progs.length; i++) {
+    var p = progs[i];
+    var key = p.sectorN;
+    if (!ctrlMap[key]) ctrlMap[key] = { sectorN: p.sectorN, sectorName: p.sectorName, progs: [] };
+    ctrlMap[key].progs.push(p);
+  }
+  var ctrlList = Object.values ? Object.values(ctrlMap) : Object.keys(ctrlMap).map(function(k){ return ctrlMap[k]; });
+  ctrlList.sort(function(a,b){ return a.sectorN - b.sectorN; });
+  var html = '<div style="margin-top:12px;border:1px solid #d97706;border-radius:10px;padding:12px;background:#78350f18">';
+  html += '<div style="font-family:var(--font-mono);font-size:0.68rem;color:#fbbf24;font-weight:700;margin-bottom:10px;text-transform:uppercase;letter-spacing:.06em">⚠️ Registrar cambios del día</div>';
+  // Selector rápido de causa
+  html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">';
+  html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted)">Causa:</span>';
+  html += '<select id="causa-global" style="padding:4px 8px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--font-mono);font-size:0.68rem;cursor:pointer">';
+  for (var ci = 0; ci < CAUSAS_CAMBIO.length; ci++) {
+    html += '<option value="' + CAUSAS_CAMBIO[ci].val + '">' + CAUSAS_CAMBIO[ci].label + '</option>';
+  }
+  html += '</select>';
+  html += '</div>';
+  // Por controlador
+  for (var ki = 0; ki < ctrlList.length; ki++) {
+    var ctrl = ctrlList[ki];
+    html += '<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:8px;overflow:hidden">';
+    html += '<div style="padding:7px 12px;background:var(--panel2);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">';
+    html += '<span style="font-family:var(--font-mono);font-size:0.72rem;font-weight:700">N°' + ctrl.sectorN + ' ' + ctrl.sectorName + '</span>';
+    html += '<button onclick="aplicarCambioCtrl(\'' + dateStr + '\',' + ctrl.sectorN + ')" style="padding:3px 10px;background:#d97706;color:#000;border:none;border-radius:5px;font-family:var(--font-mono);font-size:0.62rem;font-weight:700;cursor:pointer">Aplicar a todo el controlador</button>';
+    html += '</div>';
+    // Zonas del controlador
+    var allZonas = [];
+    for (var pi = 0; pi < ctrl.progs.length; pi++) {
+      var pg = ctrl.progs[pi];
+      if (pg.zonas && pg.zonas.length > 0) {
+        for (var zi = 0; zi < pg.zonas.length; zi++) allZonas.push({ zona: pg.zonas[zi], prog: pg });
+      }
+    }
+    if (allZonas.length > 0) {
+      html += '<div style="padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px">';
+      for (var ai = 0; ai < allZonas.length; ai++) {
+        var zInfo = allZonas[ai];
+        var zId = normZonaId(zInfo.zona.id || zInfo.zona);
+        var cambioIdx = findCambioIdx(cambios, ctrl.sectorN, zId);
+        var tieneCambio = cambioIdx >= 0;
+        var causaLabel = tieneCambio ? getCausaLabel(cambios[cambioIdx].causa) : "";
+        html += '<div style="display:flex;align-items:center;gap:4px;padding:4px 8px;border-radius:6px;border:1px solid ' + (tieneCambio ? "#d97706" : "var(--border)") + ';background:' + (tieneCambio ? "#78350f30" : "var(--panel)") + ';cursor:pointer" onclick="toggleZonaCambio(\'' + dateStr + '\',' + ctrl.sectorN + ',\'' + zId + '\')">';
+        html += '<span style="font-family:var(--font-mono);font-size:0.68rem;color:' + (tieneCambio ? "#fbbf24" : "var(--text)") + '">Z' + zId + '</span>';
+        if (tieneCambio) html += '<span style="font-family:var(--font-mono);font-size:0.58rem;color:#fbbf24"> · ' + causaLabel + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+  }
+  // Cambios registrados manualmente (zona sin programa)
+  if (cambios.length > 0) {
+    html += '<div style="margin-top:8px;font-family:var(--font-mono);font-size:0.62rem;color:var(--muted);margin-bottom:4px">Cambios registrados:</div>';
+    html += '<div style="display:flex;flex-wrap:wrap;gap:4px">';
+    for (var bi = 0; bi < cambios.length; bi++) {
+      var c = cambios[bi];
+      html += '<span style="background:#78350f;color:#fbbf24;padding:2px 8px;border-radius:5px;font-family:var(--font-mono);font-size:0.62rem">N°' + c.sectorN + ' Z' + c.zonaId + ': ' + getCausaLabel(c.causa) + ' <span onclick="removeCambio(\'' + dateStr + '\',' + bi + ')" style="cursor:pointer;margin-left:4px;opacity:0.7">✕</span></span>';
+    }
+    html += '</div>';
+  }
+  html += '<div style="margin-top:12px;display:flex;gap:8px">';
+  html += '<button onclick="guardarCambios(\'' + dateStr + '\')" style="padding:6px 16px;background:#d97706;color:#000;border:none;border-radius:7px;font-family:var(--font-mono);font-size:0.72rem;font-weight:700;cursor:pointer">✓ Guardar cambios</button>';
+  html += '<button onclick="cerrarCambiosPanel(\'' + dateStr + '\')" style="padding:6px 12px;background:var(--panel);border:1px solid var(--border);border-radius:7px;color:var(--muted);font-family:var(--font-mono);font-size:0.7rem;cursor:pointer">Cancelar</button>';
+  html += '</div></div>';
+  return html;
+}
+function getCausaLabel(val) {
+  for (var i = 0; i < CAUSAS_CAMBIO.length; i++) { if (CAUSAS_CAMBIO[i].val === val) return CAUSAS_CAMBIO[i].label; }
+  return val;
+}
+function findCambioIdx(cambios, sectorN, zonaId) {
+  for (var i = 0; i < cambios.length; i++) { if (cambios[i].sectorN === sectorN && cambios[i].zonaId === zonaId) return i; }
+  return -1;
+}
+function toggleZonaCambio(dateStr, sectorN, zonaId) {
+  if (!HISTORY[dateStr]) return;
+  var cambios = HISTORY[dateStr].cambios || [];
+  var idx = findCambioIdx(cambios, sectorN, zonaId);
+  var causa = document.getElementById("causa-global") ? document.getElementById("causa-global").value : "no-rego";
+  if (idx >= 0) { cambios.splice(idx, 1); }
+  else { cambios.push({ sectorN: sectorN, zonaId: zonaId, causa: causa }); }
+  HISTORY[dateStr].cambios = cambios;
+  buildHistoryPanel(dateStr);
+}
+function aplicarCambioCtrl(dateStr, sectorN) {
+  if (!HISTORY[dateStr]) return;
+  var causa = document.getElementById("causa-global") ? document.getElementById("causa-global").value : "no-rego";
+  var idx2 = DATES.indexOf(dateStr);
+  var progs = idx2 >= 0 ? getProjectedEntries(idx2) : [];
+  var cambios = HISTORY[dateStr].cambios || [];
+  for (var i = 0; i < progs.length; i++) {
+    var p = progs[i];
+    if (p.sectorN !== sectorN) continue;
+    if (p.zonas && p.zonas.length > 0) {
+      for (var zi = 0; zi < p.zonas.length; zi++) {
+        var zId = normZonaId(p.zonas[zi].id || p.zonas[zi]);
+        var ci = findCambioIdx(cambios, sectorN, zId);
+        if (ci >= 0) cambios[ci].causa = causa;
+        else cambios.push({ sectorN: sectorN, zonaId: zId, causa: causa });
+      }
+    }
+  }
+  HISTORY[dateStr].cambios = cambios;
+  buildHistoryPanel(dateStr);
+}
+function removeCambio(dateStr, idx) {
+  if (!HISTORY[dateStr] || !HISTORY[dateStr].cambios) return;
+  HISTORY[dateStr].cambios.splice(idx, 1);
+  buildHistoryPanel(dateStr);
+}
+function guardarCambios(dateStr) {
+  if (!HISTORY[dateStr]) return;
+  HISTORY[dateStr].cambiosMode = false;
+  HISTORY[dateStr].confirmedAt = new Date().toISOString();
+  HISTORY[dateStr].status = (HISTORY[dateStr].cambios && HISTORY[dateStr].cambios.length > 0) ? "cambios" : "sin-confirmar";
+  saveToStorage();
+  buildDateNav();
+  buildScheduleForDate(currentDateIdx);
+}
+function cerrarCambiosPanel(dateStr) {
+  if (HISTORY[dateStr]) HISTORY[dateStr].cambiosMode = false;
+  buildHistoryPanel(dateStr);
+}
 function buildHistoryEditTable(entries, dateStr) {
   var html = '<div style="margin-top:12px;border-top:1px solid var(--border);padding-top:10px">';
-  html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:10px">Editar registro real — marca las zonas que <strong style="color:var(--red)">NO</strong> se ejecutaron o ajusta los minutos reales</div>';
+  html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-bottom:10px">Editar registro — agrega notas o ajusta minutos reales por programa</div>';
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i];
     if (e._obsoleto) {
@@ -2086,54 +2218,48 @@ function buildHistoryEditTable(entries, dateStr) {
       html += '</div>';
       continue;
     }
-    var allExec = e.zonas.length === 0 || e.zonas.every(function(z){ return z.ejecutado !== false; });
-    var noneExec = e.zonas.length > 0 && e.zonas.every(function(z){ return z.ejecutado === false; });
     var isNew = e.isNew || false;
-    var allLluviaEntry = e.zonas.length > 0 && e.zonas.every(function(z){ return z.ejecutado === "lluvia"; });
-    var cardBg = noneExec ? "background:#7f1d1d22;border-color:#dc2626;" : (allLluviaEntry ? "background:#1e3a5f22;border-color:#3b82f6;" : (!allExec ? "background:#78350f18;border-color:#d97706;" : (isNew ? "border-color:#3b82f6;" : "")));
+    var cambios = (HISTORY[dateStr] && HISTORY[dateStr].cambios) ? HISTORY[dateStr].cambios : [];
+    // Detectar si alguna zona de este programa tiene cambio registrado
+    var tieneAlgunCambio = false;
+    if (e.zonas) {
+      for (var zi2 = 0; zi2 < e.zonas.length; zi2++) {
+        if (findCambioIdx(cambios, e.sectorN, normZonaId(e.zonas[zi2].id || e.zonas[zi2])) >= 0) { tieneAlgunCambio = true; break; }
+      }
+    }
+    var cardBg = tieneAlgunCambio ? "background:#78350f18;border-color:#d97706;" : (isNew ? "border-color:#3b82f6;" : "");
     html += '<div style="border:1px solid var(--border);border-radius:8px;margin-bottom:8px;overflow:hidden;' + cardBg + '">';
     html += '<div style="padding:7px 12px;background:var(--panel2);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">';
     html += '<div style="font-family:var(--font-mono);font-size:0.75rem;font-weight:700">N°' + e.sectorN + ' ' + e.sectorName + (e.programa ? ' <span style="color:var(--muted);font-size:0.65rem">Pg.' + e.programa + '</span>' : '') + (isNew ? ' <span style="background:#1e3a5f;color:#93c5fd;font-size:0.6rem;padding:1px 6px;border-radius:4px;margin-left:4px">+ nuevo</span>' : '') + '</div>';
-    html += '<div style="display:flex;align-items:center;gap:8px">';
     html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted)">' + minToHHMM(e.start) + '</span>';
-    html += '<button onclick="setAllZonasEjecutado(\'' + dateStr + '\',' + i + ',true)" style="padding:2px 8px;background:var(--green);color:#000;border:none;border-radius:4px;font-family:var(--font-mono);font-size:0.6rem;cursor:pointer">Todo OK</button>';
-    html += '<button onclick="setAllZonasEjecutado(\'' + dateStr + '\',' + i + ',false)" style="padding:2px 8px;background:#dc2626;color:#fff;border:none;border-radius:4px;font-family:var(--font-mono);font-size:0.6rem;cursor:pointer">Nada regó</button>';
-    html += '</div></div>';
+    html += '</div>';
     if (e.zonas && e.zonas.length > 0) {
       html += '<div style="padding:6px 12px">';
       html += '<table style="width:100%;border-collapse:collapse">';
       html += '<thead><tr><th style="text-align:left;padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted)">Zona</th>';
-      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted);text-align:center">Min. real</th>';
-      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted);text-align:center">Estado riego</th>';
-      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted)">Nota zona</th></tr></thead><tbody>';
+      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted);text-align:center">Min. programado</th>';
+      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted)">Cambio registrado</th>';
+      html += '<th style="padding:3px 6px;font-family:var(--font-mono);font-size:0.58rem;color:var(--muted)">Nota</th></tr></thead><tbody>';
       for (var zi = 0; zi < e.zonas.length; zi++) {
         var z = e.zonas[zi];
-        var zExec = z.ejecutado !== false;
-        var zAnomalo = z.ejecutado === "anomalo";
-        var zLluvia  = z.ejecutado === "lluvia";
-        var zBg = zAnomalo ? "background:#78350f18;" : (zLluvia ? "background:#1e3a5f22;" : (!zExec ? "background:#7f1d1d18;" : ""));
+        var zId = normZonaId(z.id || z);
+        var cIdx = findCambioIdx(cambios, e.sectorN, zId);
+        var tieneCambioZ = cIdx >= 0;
+        var zBg = tieneCambioZ ? "background:#78350f18;" : "";
         html += '<tr style="border-top:1px solid var(--border);' + zBg + '">';
-        html += '<td style="padding:4px 6px;font-family:var(--font-mono);font-size:0.68rem"><span style="color:var(--blue)">Z' + normZonaId(z.id) + '</span> ' + (z.label||"").replace(/^Z[^\s]+\s*/,"").slice(0,24) + '</td>';
-        html += '<td style="padding:4px 6px;text-align:center"><input type="number" value="' + (z.minReal !== undefined ? z.minReal : z.min) + '" min="0" max="480" onchange="updateZonaEntry(\'' + dateStr + '\',' + i + ',' + zi + ',\'minReal\',this.value)" style="width:46px;text-align:center;padding:2px 4px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--font-mono);font-size:0.68rem"></td>';
-        var selVal = z.ejecutado === false ? "false" : (z.ejecutado === "anomalo" ? "anomalo" : (z.ejecutado === "lluvia" ? "lluvia" : "true"));
-        var notaPlaceholder = selVal === "anomalo" ? "ej. boquilla rota, pop-up doblado..." : selVal === "lluvia" ? "ej. lluvia equiv. a riego, suelo húmedo..." : "ej. falla válvula";
-        html += '<td style="padding:4px 6px;text-align:center">';
-        html += '<select onchange="updateZonaEntry(\'' + dateStr + '\',' + i + ',' + zi + ',\'ejecutado\',this.value)" style="padding:2px 4px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--font-mono);font-size:0.65rem;cursor:pointer">';
-        html += '<option value="true"'   + (selVal==="true"    ? " selected" : "") + '>✅ OK</option>';
-        html += '<option value="anomalo"' + (selVal==="anomalo" ? " selected" : "") + '>⚠️ Anómalo</option>';
-        html += '<option value="lluvia"'  + (selVal==="lluvia"  ? " selected" : "") + '>🌧 Suspendido</option>';
-        html += '<option value="false"'  + (selVal==="false"   ? " selected" : "") + '>❌ No regó</option>';
-        html += '</select></td>';
-        html += '<td style="padding:4px 6px"><input type="text" value="' + (z.nota||"") + '" placeholder="' + notaPlaceholder + '" onchange="updateZonaEntry(\'' + dateStr + '\',' + i + ',' + zi + ',\'nota\',this.value)" style="width:100%;padding:2px 4px;background:var(--bg);border:1px solid var(--border);border-radius:3px;color:var(--text);font-family:var(--font-mono);font-size:0.65rem"></td>';
+        html += '<td style="padding:4px 6px;font-family:var(--font-mono);font-size:0.68rem"><span style="color:var(--blue)">Z' + zId + '</span> ' + (z.label||"").replace(/^Z[^\s]+\s*/,"").slice(0,24) + '</td>';
+        html += '<td style="padding:4px 6px;text-align:center;font-family:var(--font-mono);font-size:0.68rem;color:var(--muted)">' + (z.min || 0) + ' min</td>';
+        html += '<td style="padding:4px 6px">';
+        if (tieneCambioZ) html += '<span style="background:#78350f;color:#fbbf24;padding:2px 7px;border-radius:4px;font-family:var(--font-mono);font-size:0.62rem">' + getCausaLabel(cambios[cIdx].causa) + '</span>';
+        else html += '<span style="color:var(--muted);font-family:var(--font-mono);font-size:0.62rem">—</span>';
+        html += '</td>';
+        html += '<td style="padding:4px 6px"><input type="text" value="' + (z.nota||"") + '" placeholder="Nota..." onchange="updateZonaEntry(\'' + dateStr + '\',' + i + ',' + zi + ',\'nota\',this.value)" style="width:100%;padding:2px 4px;background:var(--bg);border:1px solid var(--border);border-radius:3px;color:var(--text);font-family:var(--font-mono);font-size:0.65rem"></td>';
         html += '</tr>';
       }
       html += '</tbody></table></div>';
     } else {
       html += '<div style="padding:6px 12px;display:flex;align-items:center;gap:12px">';
-      html += '<span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--muted)">Min. real:</span>';
-      html += '<input type="number" value="' + e.durReal + '" min="0" max="480" onchange="updateHistoryEntry(\'' + dateStr + '\',' + i + ',\'durReal\',this.value)" style="width:52px;text-align:center;padding:3px 5px;background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--font-mono);font-size:0.72rem">';
-      html += '<span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--muted)">Ejecutado:</span>';
-      html += '<input type="checkbox"' + (e.ejecutado ? " checked" : "") + ' onchange="updateHistoryEntry(\'' + dateStr + '\',' + i + ',\'ejecutado\',this.checked)" style="accent-color:var(--green);width:15px;height:15px;cursor:pointer">';
+      html += '<span style="font-family:var(--font-mono);font-size:0.68rem;color:var(--muted)">Min. programado: ' + (e.dur||0) + ' min</span>';
       html += '</div>';
     }
     html += '<div style="padding:0 12px 8px;display:flex;align-items:center;gap:8px">';
@@ -2228,31 +2354,6 @@ function getProjectedEntries(idx) {
   });
   return entries;
 }
-function confirmDay(status) {
-  var dateStr = DATES[currentDateIdx];
-  var entries = getProjectedEntries(currentDateIdx);
-  HISTORY[dateStr] = {
-    status: status,
-    confirmedAt: new Date().toISOString(),
-    entries: entries,
-    editMode: false
-  };
-  if (status === "no-regado") {
-    for (var i = 0; i < entries.length; i++) {
-      entries[i].ejecutado = false;
-      if (entries[i].zonas) for (var zi = 0; zi < entries[i].zonas.length; zi++) entries[i].zonas[zi].ejecutado = false;
-    }
-  }
-  if (status === "lluvia") {
-    for (var i = 0; i < entries.length; i++) {
-      entries[i].ejecutado = "lluvia";
-      if (entries[i].zonas) for (var zi = 0; zi < entries[i].zonas.length; zi++) entries[i].zonas[zi].ejecutado = "lluvia";
-    }
-  }
-  saveToStorage();
-  buildScheduleForDate(currentDateIdx);
-  buildDateNav();
-}
 function unconfirmDay() {
   var dateStr = DATES[currentDateIdx];
   delete HISTORY[dateStr];
@@ -2290,26 +2391,9 @@ function updateHistoryEntry(dateStr, idx, field, value) {
 function saveHistoryEdits(dateStr) {
   if (HISTORY[dateStr]) {
     HISTORY[dateStr].editMode = false;
-    var allEntries = HISTORY[dateStr].entries;
-    var allEntries_noObs = allEntries.filter(function(e){ return !e._obsoleto; });
-    var allExec    = allEntries_noObs.every(function(e){ return e.ejecutado === true; });
-    var noneExec   = allEntries_noObs.every(function(e){ return !e.ejecutado; });
-    var allLluvia  = allEntries_noObs.length > 0 && allEntries_noObs.every(function(e){ return e.ejecutado === "lluvia"; });
-    var anyLluvia  = allEntries_noObs.some(function(e){
-      if (e.ejecutado === "lluvia") return true;
-      if (e.zonas && e.zonas.some(function(z){ return z.ejecutado === "lluvia"; })) return true;
-      return false;
-    });
-    var anyAnomalo = allEntries_noObs.some(function(e){
-      if (e.ejecutado === "anomalo") return true;
-      if (e.zonas && e.zonas.some(function(z){ return z.ejecutado === "anomalo"; })) return true;
-      return false;
-    });
-    if (noneExec)                       HISTORY[dateStr].status = "no-regado";
-    else if (allLluvia)                 HISTORY[dateStr].status = "lluvia";
-    else if (allExec && !anyAnomalo && !anyLluvia) HISTORY[dateStr].status = "ejecutado";
-    else                                HISTORY[dateStr].status = "cambios";
     HISTORY[dateStr].confirmedAt = new Date().toISOString();
+    // El estado lo determina si hay cambios registrados
+    HISTORY[dateStr].status = (HISTORY[dateStr].cambios && HISTORY[dateStr].cambios.length > 0) ? "cambios" : "sin-confirmar";
   }
   saveToStorage();
   buildScheduleForDate(currentDateIdx);
@@ -2572,9 +2656,7 @@ function buildScheduleForDate(idx) {
   var COLORS = ["#22c55e","#38bdf8","#f59e0b","#a78bfa","#fb7185","#34d399","#60a5fa","#fbbf24","#c084fc","#f472b6","#4ade80","#22d3ee","#facc15","#818cf8","#f87171"];
   function ctrlColor(n) { return COLORS[(n - 1) % COLORS.length]; }
   var html = "";
-  if (isProjection) {
-    html += '<div style="padding:6px 16px;background:#1a3a2a;border-bottom:1px solid var(--border);font-family:var(--font-mono);font-size:0.65rem;color:#4ade80">📋 Proyección — pendiente de confirmación por el Administrador</div>';
-  }
+  // Sin aviso de proyección — programación siempre se muestra como planificado
   for (var i = 0; i < events.length; i++) {
     var ev = events[i];
     if (ev._obsoleto) continue;
@@ -2585,18 +2667,17 @@ function buildScheduleForDate(idx) {
     var durMin     = ev.durReal    || ev.dur || 0;
     var zonasConMin= ev.zonas      || [];
     var notas      = ev.notas      || "";
-    var ejecutado  = ev.ejecutado  !== false;
-    var esAnomalo  = ev.ejecutado  === "anomalo";
-    var esLluvia   = ev.ejecutado  === "lluvia";
+    // Verificar cambios registrados para este programa
+    var hCambios = (HISTORY[dateStr] && HISTORY[dateStr].cambios) ? HISTORY[dateStr].cambios : [];
+    var cambiosDelProg = hCambios.filter(function(c) { return c.sectorN === sectorN; });
+    var tieneCambios = cambiosDelProg.length > 0;
     // Verificar suspensión preventiva
     var prevKey = sectorN + "_" + (programa || "");
     var esPrevSusp = !useHistory && HISTORY[dateStr] && HISTORY[dateStr].prevSuspended
                      && HISTORY[dateStr].prevSuspended.indexOf(prevKey) >= 0;
     var color = ctrlColor(sectorN);
-    if (!ejecutado) color = "#6b7280";
-    if (esAnomalo)  color = "#d97706";
-    if (esLluvia)   color = "#60a5fa";
-    if (esPrevSusp) color = "#60a5fa";
+    if (tieneCambios) color = "#d97706";
+    if (esPrevSusp)   color = "#60a5fa";
     var endMin = startMin + durMin;
     var endStr = minToHHMM(endMin >= 1440 ? endMin - 1440 : endMin);
     var pgLabel = programa ? " · Pg." + programa : "";
@@ -2605,9 +2686,7 @@ function buildScheduleForDate(idx) {
     var leftPct  = (startMin / 1440 * 100).toFixed(2);
     var widthPct = Math.max(durMin / 1440 * 100, 0.8).toFixed(2);
     var rowStyle = "";
-    if (useHistory && !ejecutado) rowStyle = "opacity:0.5;";
-    if (useHistory && esAnomalo)  rowStyle = "opacity:0.85;";
-    if (useHistory && esLluvia)   rowStyle = "opacity:0.7;";
+    if (tieneCambios) rowStyle = "opacity:0.85;";
     html += '<div class="schedule-row" style="' + rowStyle + '">';
     // — Barra primero (protagonista visual) —
     if (zonasConMin.length > 0) {
@@ -2628,14 +2707,23 @@ function buildScheduleForDate(idx) {
     // — Texto debajo (secundario) —
     html += '<div class="sr-top">';
     html += '<span class="time-tag">' + minToHHMM(startMin) + '</span>';
+    // Badges de cambio
+    var cambiosBadges = "";
+    if (tieneCambios) {
+      // Resumir causas únicas
+      var causasVistas = {};
+      for (var ci2 = 0; ci2 < cambiosDelProg.length; ci2++) { causasVistas[cambiosDelProg[ci2].causa] = true; }
+      var causasKeys = Object.keys(causasVistas);
+      for (var cki = 0; cki < causasKeys.length; cki++) {
+        cambiosBadges += ' <span style="font-size:0.6rem;background:#78350f;color:#fbbf24;padding:1px 5px;border-radius:4px">⚠️ ' + getCausaLabel(causasKeys[cki]) + ' (Z' + cambiosDelProg.map(function(c){return c.zonaId;}).join(",Z") + ')</span>';
+      }
+    }
+    if (esPrevSusp) cambiosBadges += ' <span style="font-size:0.6rem;background:#1e3a5f;color:#93c5fd;padding:1px 5px;border-radius:4px">🌧 Suspendido (prev.)</span>';
     html += '<span class="sr-name" style="color:' + color + '">' + nameLabel
       + (isNewProg ? ' <span style="font-size:0.6rem;background:#1e3a5f;color:#93c5fd;padding:1px 5px;border-radius:4px">+ nuevo</span>' : '')
-      + (useHistory && !ejecutado ? ' <span style="font-size:0.6rem;color:#fca5a5">❌ No ejecutado</span>' : '')
-      + (useHistory && esAnomalo ? ' <span style="font-size:0.6rem;background:#78350f;color:#fbbf24;padding:1px 5px;border-radius:4px">⚠️ Riego anómalo</span>' : '')
-      + (useHistory && esLluvia ? ' <span style="font-size:0.6rem;background:#1e3a5f;color:#93c5fd;padding:1px 5px;border-radius:4px">🌧 Suspendido</span>' : '')
-      + (esPrevSusp ? ' <span style="font-size:0.6rem;background:#1e3a5f;color:#93c5fd;padding:1px 5px;border-radius:4px">🌧 Suspendido (prev.)</span>' : '')
+      + cambiosBadges
       + '</span>';
-    html += '<span class="sr-dur-label">' + durMin + ' min · hasta ' + endStr + (useHistory && !isNewProg ? ' <span style="color:#4ade80;font-size:0.6rem">● real</span>' : '') + '</span>';
+    html += '<span class="sr-dur-label">' + durMin + ' min · hasta ' + endStr + '</span>';
     if (zonasConMin.length > 0) {
       html += '<button class="sr-expand-btn" onclick="toggleSRZones(this)" title="Ver zonas">▾ ' + zonasConMin.length + ' zonas</button>';
     }
@@ -2821,7 +2909,7 @@ function showAllPrevDates() {
   for (var i = DATES.length - 1; i >= 0; i--) {
     var active = (i === currentDateIdx) ? " active" : "";
     var st = getDayStatus(DATES[i]);
-    var dot = st === "ejecutado" ? "✅" : st === "cambios" ? "⚠️" : st === "no-regado" ? "❌" : st === "lluvia" ? "🌧" : "";
+    var dot = st === "cambios" ? "⚠️" : "";
     html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
   }
   html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
@@ -4514,7 +4602,7 @@ function buildPrintRangeDays() {
   for (var i = winStart; i <= winEnd; i++) {
     var sel = prSelectedDays.has(i);
     var st = getDayStatus(DATES[i]);
-    var dot = st === "ejecutado" ? "✅ " : st === "cambios" ? "⚠️ " : st === "no-regado" ? "❌ " : st === "lluvia" ? "🌧 " : "";
+    var dot = st === "cambios" ? "⚠️ " : "";
     var isToday = (i === findTodayIndex());
     var todayMark = isToday ? ' style="outline:2px solid var(--green);outline-offset:2px;' : ' style="';
     html += '<button onclick="prToggleDay(' + i + ')" ' + todayMark +
@@ -4622,7 +4710,7 @@ function printRangeReport() {
     var events = evData.events;
     var useHist = evData.useHist;
     var st = getDayStatus(dateStr);
-    var stLabels = { "ejecutado":"✅ Ejecutado", "cambios":"⚠️ Con cambios", "no-regado":"❌ No regado", "lluvia":"🌧 Suspendido por lluvia", "sin-confirmar":"📋 Sin confirmar" };
+    var stLabels = { "cambios":"⚠️ Con cambios", "sin-confirmar":"📋 Sin novedad" };
     var stColors = { "ejecutado":"#14532d", "cambios":"#78350f", "no-regado":"#7f1d1d", "lluvia":"#1e3a5f", "sin-confirmar":"#374151" };
     var stBadge = '<span style="display:inline-block;background:' + (stColors[st]||"#374151") + ';color:#fff;font-size:9px;font-weight:700;padding:2px 7px;border-radius:3px;margin-left:8px">' + (stLabels[st]||st) + '</span>';
     if (di > 0) html += '<div style="border-top:3px solid #0a4f2e;margin:20px 0"></div>';
@@ -4741,7 +4829,7 @@ function printDayReport() {
   var events = evData.events;
   var useHist = evData.useHist;
   var st = getDayStatus(dateStr);
-  var stLabels = { "ejecutado":"✅ Ejecutado", "cambios":"⚠️ Con cambios", "no-regado":"❌ No regado", "lluvia":"🌧 Suspendido por lluvia", "sin-confirmar":"📋 Sin confirmar" };
+  var stLabels = { "cambios":"⚠️ Con cambios", "sin-confirmar":"📋 Sin novedad" };
   var stColors = { "ejecutado":"#14532d", "cambios":"#78350f", "no-regado":"#7f1d1d", "lluvia":"#1e3a5f", "sin-confirmar":"#374151" };
   var stBadge = stColors[st] ? ' <span style="background:' + stColors[st] + ';color:#fff;font-size:9px;font-weight:700;padding:2px 7px;border-radius:3px">' + (stLabels[st]||st) + '</span>' : '';
   var html = '<div class="header">';
@@ -5792,7 +5880,7 @@ function buildReportes() {
         var d = diasPeriodo[i];
         var st = getDayStatus(d.str);
         var stColors = { "ejecutado":"#14532d", "cambios":"#78350f", "no-regado":"#7f1d1d", "lluvia":"#1e3a5f", "sin-confirmar":"#374151" };
-        var stIcons  = { "ejecutado":"✅", "cambios":"⚠️", "no-regado":"❌", "lluvia":"🌧", "sin-confirmar":"📋" };
+        var stIcons  = { "cambios":"⚠️", "sin-confirmar":"" };
         chips += '<span style="font-family:var(--font-mono);font-size:0.65rem;padding:3px 8px;border-radius:5px;background:' + (stColors[st]||"#374151") + ';color:#fff">'
           + (stIcons[st]||"") + ' ' + d.str + '</span>';
       }
