@@ -4315,10 +4315,10 @@ function runOptimizer2() {
   html += '<span style="display:inline-flex;align-items:center;gap:3px"><span style="width:9px;height:9px;border-radius:2px;background:#ef4444;display:inline-block"></span>Crítico (bomba compartida)</span>';
   html += '</div>';
 
-  html += '<div style="overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:separate;border-spacing:0 3px;font-size:0.68rem">';
-  // Cabecera: fechas reales mar→lun
+  // Grilla: una fila por sector (no por bomba), agrupadas por bomba
+  html += '<div style="overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:separate;border-spacing:0 2px;font-size:0.65rem">';
   html += '<thead><tr>';
-  html += '<th style="text-align:left;padding:2px 8px 4px 0;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);font-weight:400;white-space:nowrap">Bomba</th>';
+  html += '<th style="text-align:left;padding:2px 6px 4px 0;font-size:0.58rem;font-family:var(--font-mono);color:var(--muted);font-weight:400;white-space:nowrap;min-width:120px">Sector</th>';
   for (var dh = 0; dh < gridDates.length; dh++) {
     var isHoy = isToday(gridDates[dh]);
     var thStyle = 'text-align:center;padding:2px 3px 4px;font-size:0.58rem;font-family:var(--font-mono);font-weight:' + (isHoy ? '700' : '400') + ';color:' + (isHoy ? '#4ade80' : 'var(--muted)') + ';white-space:nowrap';
@@ -4329,45 +4329,72 @@ function runOptimizer2() {
   for (var gi2 = 0; gi2 < allPGs.length; gi2++) {
     var pg = allPGs[gi2];
     var bc = badgeColors[gi2 % badgeColors.length];
-    html += '<tr>';
-    html += '<td style="padding:3px 8px 3px 0;white-space:nowrap">';
-    html += '<div style="display:flex;align-items:center;gap:5px">';
-    html += '<div style="width:18px;height:18px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (pg.icon||"?") + '</div>';
-    html += '<span style="font-size:0.7rem;font-weight:600">' + pg.name + '</span>';
-    html += '</div></td>';
-
-    for (var dg = 0; dg < gridDates.length; dg++) {
-      var gStart = groupEarliestStartDate(pg, gridDates[dg]);
-      var gEnd   = groupLatestEndDate(pg, gridDates[dg]);
-
-      if (gStart === null) {
-        html += '<td style="text-align:center;padding:2px 3px"><span style="font-size:0.6rem;color:var(--muted)">—</span></td>';
-        continue;
-      }
-
-      var esCritico = !!intraConflicto[gi2 + "-" + dg];
-      var esInter   = !!interMap["pg-" + gi2 + "-" + dg];
-      var esNoche   = !isNocturno(gStart, gEnd);
-
-      var cellBg, cellColor, cellTitle;
-      if (esCritico) {
-        cellBg = "#ef4444"; cellColor = "#fff"; cellTitle = "🔴 Traslape interno";
-        hayAlgunCritico = true; hayAlgunConflicto = true;
-      } else if (esInter) {
-        cellBg = "#fbbf24"; cellColor = "#000"; cellTitle = "⚠ Toca otra bomba";
-        hayAlgunConflicto = true;
-      } else if (esNoche) {
-        cellBg = "#7c3aed"; cellColor = "#e9d5ff"; cellTitle = "🌙 Fuera de ventana nocturna";
-      } else {
-        cellBg = "#166534"; cellColor = "#4ade80"; cellTitle = "✓ Ok";
-      }
-
-      html += '<td style="text-align:center;padding:2px 3px" title="' + cellTitle + ': ' + fmtMin(gStart) + '–' + fmtMin(gEnd) + '">';
-      html += '<div style="background:' + cellBg + ';color:' + cellColor + ';border-radius:4px;padding:2px 4px;font-size:0.58rem;font-family:var(--font-mono);cursor:default;white-space:nowrap">';
-      html += fmtMin(gStart) + '<br>' + fmtMin(gEnd);
-      html += '</div></td>';
+    var esInterPG = false;
+    for (var dg0 = 0; dg0 < gridDates.length; dg0++) {
+      if (interMap["pg-" + gi2 + "-" + dg0]) { esInterPG = true; break; }
     }
-    html += '</tr>';
+
+    // Separador de grupo (bomba)
+    html += '<tr><td colspan="' + (gridDates.length + 1) + '" style="padding:5px 0 2px 0">';
+    html += '<div style="display:flex;align-items:center;gap:5px">';
+    html += '<div style="width:16px;height:16px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.58rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (pg.icon||"?") + '</div>';
+    html += '<span style="font-size:0.68rem;font-weight:700;color:var(--text)">' + pg.name + '</span>';
+    html += '</div></td></tr>';
+
+    // Una fila por sector dentro de la bomba
+    for (var si2 = 0; si2 < pg.sectors.length; si2++) {
+      var snum = pg.sectors[si2];
+      var sname = pg.names[si2] || ("N°" + snum);
+      html += '<tr>';
+      html += '<td style="padding:2px 6px 2px 10px;white-space:nowrap;color:var(--muted);font-size:0.6rem;font-family:var(--font-mono)">N°' + snum + ' ' + sname + '</td>';
+
+      for (var dg = 0; dg < gridDates.length; dg++) {
+        var dateG = gridDates[dg];
+        // Programas de este sector en esta fecha
+        var progsHoy = PROGRAMS.filter(function(p){ return p.sectorN === snum && programRunsOnDateObj(p, dateG); });
+        progsHoy.sort(function(a,b){ return a.start - b.start; });
+
+        if (progsHoy.length === 0) {
+          html += '<td style="text-align:center;padding:2px 3px"><span style="font-size:0.58rem;color:var(--muted)">—</span></td>';
+          continue;
+        }
+
+        // Estado del sector en este día
+        var esCritico2 = !!intraConflicto[gi2 + "-" + dg];
+        var esInter2   = !!interMap["pg-" + gi2 + "-" + dg];
+        // Ver si algún programa de este sector está fuera de ventana nocturna
+        var esNoche2 = false;
+        for (var pi2 = 0; pi2 < progsHoy.length; pi2++) {
+          var pEnd2 = progsHoy[pi2].start + progsHoy[pi2].dur;
+          if (!isNocturno(progsHoy[pi2].start, pEnd2)) { esNoche2 = true; break; }
+        }
+
+        var cellBg, cellColor;
+        if (esCritico2) {
+          cellBg = "#ef4444"; cellColor = "#fff";
+          hayAlgunCritico = true; hayAlgunConflicto = true;
+        } else if (esInter2) {
+          cellBg = "#fbbf24"; cellColor = "#000";
+          hayAlgunConflicto = true;
+        } else if (esNoche2) {
+          cellBg = "#7c3aed"; cellColor = "#e9d5ff";
+        } else {
+          cellBg = "#166534"; cellColor = "#4ade80";
+        }
+
+        html += '<td style="padding:2px 3px;vertical-align:top">';
+        html += '<div style="background:' + cellBg + ';color:' + cellColor + ';border-radius:4px;padding:2px 4px;font-size:0.56rem;font-family:var(--font-mono);white-space:nowrap">';
+        for (var pi3 = 0; pi3 < progsHoy.length; pi3++) {
+          var pp = progsHoy[pi3];
+          if (pi3 > 0) html += '<div style="border-top:1px solid rgba(255,255,255,0.15);margin-top:2px;padding-top:2px">';
+          html += fmtMin(pp.start) + ' (' + pp.dur + 'm)';
+          if (pp.programa) html += ' <span style="opacity:0.7">' + pp.programa + '</span>';
+          if (pi3 > 0) html += '</div>';
+        }
+        html += '</div></td>';
+      }
+      html += '</tr>';
+    }
   }
   html += '</tbody></table></div>';
 
