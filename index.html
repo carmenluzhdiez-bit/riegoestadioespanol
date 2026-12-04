@@ -873,7 +873,7 @@
         <div style="font-weight:700;font-size:0.85rem">💧 Estado de bombas compartidas</div>
         <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px">Análisis automático · 15 min de colchón mínimo entre bombas</div>
       </div>
-      <button onclick="runOptimizer2()" style="padding:5px 12px;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.4);border-radius:8px;color:#fbbf24;font-family:var(--font-mono);font-size:0.68rem;font-weight:700;cursor:pointer">↺ Reanalizar</button>
+      <button onclick="runOptimizer2()" style="padding:5px 12px;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.4);border-radius:8px;color:#fbbf24;font-family:var(--font-mono);font-size:0.68rem;font-weight:700;cursor:pointer">↺ Reanálizar</button>
     </div>
     <div id="ed-optimizer-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
       <div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem">Cargando análisis…</div>
@@ -4077,7 +4077,6 @@ function runOptimizer2() {
   var body   = document.getElementById("ed-optimizer-body");
   var propEl = document.getElementById("ed-optimizer-proposal");
   if (!body) return;
-  try {
   propEl.style.display = "none";
   propEl.innerHTML = "";
 
@@ -4592,10 +4591,6 @@ function runOptimizer2() {
 
   body.innerHTML = html + detallesLabel + detalleHtml + interDetalleHtml + nocheLabel + nocheHtml + sinBombaHtml;
   window._optimizerProposals2 = allProposals2;
-  } catch(e) {
-    body.innerHTML = '<div style="color:#ef4444;font-family:var(--font-mono);font-size:0.72rem;padding:8px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:7px">⚠ Error en optimizer: ' + e.message + '</div>';
-    console.error("runOptimizer2:", e);
-  }
 }
 
 function showProposal2(idx) {
