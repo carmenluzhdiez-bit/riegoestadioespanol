@@ -5742,6 +5742,11 @@ function loadFromStorage(callback) {
         nextId = Math.max.apply(null, PROGRAMS.map(function(p){ return p.id; })) + 1;
       for (var pi = 0; pi < PROGRAMS.length; pi++) {
         var p = PROGRAMS[pi];
+        // Normalizar p.days: Firebase puede devolver objeto {"0":"L","1":"M",...} en vez de array
+        if (p.days && !Array.isArray(p.days)) {
+          p.days = Object.keys(p.days).sort(function(a,b){return parseInt(a)-parseInt(b);}).map(function(k){return p.days[k];});
+        }
+        if (!p.days) p.days = [];
         if (!p.programa || p.programa === "") {
           var notes = (p.notes || p.notas || "").trim();
           if      (/^PGA/i.test(notes)) p.programa = "A";
