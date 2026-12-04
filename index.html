@@ -1945,14 +1945,11 @@ function dateOfWeekDay(dayIdx) {
 function programRunsOnDay(p, dayIdx) {
   if (!p || p.freqMode === "manual") return false;
   if (p.freqMode === "intervalo") {
-    var iv2 = parseInt(p.interval, 10);
-    if (!iv2 || iv2 < 1) return false;
-    if (iv2 === 1) return true;
-    if (!p.cycleStart) return false;
+    if (!p.cycleStart || !p.interval) return false;
     var base = new Date(p.cycleStart + "T00:00:00");
     var target = dateOfWeekDay(dayIdx);
     var diff = Math.round((target - base) / 86400000);
-    return diff >= 0 && (diff % iv2 === 0);
+    return diff >= 0 && (diff % p.interval === 0);
   }
   var days = p.days || [];
   for (var d = 0; d < days.length; d++) {
@@ -4121,14 +4118,13 @@ function runOptimizer2() {
       return (p.days || []).indexOf(letter) >= 0;
     }
     if (p.freqMode === "intervalo") {
-      var iv = parseInt(p.interval, 10);
-      if (!iv || iv < 1) return false;
+      if (!p.interval) return false;
       // Si interval=1, corre todos los días sin importar cycleStart
-      if (iv === 1) return true;
+      if (p.interval === 1) return true;
       if (!p.cycleStart) return false;
       var base = new Date(p.cycleStart + "T00:00:00");
       var diff = Math.round((dateObj - base) / 86400000);
-      return diff >= 0 && (diff % iv === 0);
+      return diff >= 0 && (diff % p.interval === 0);
     }
     return false;
   }
