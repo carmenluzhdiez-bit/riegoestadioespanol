@@ -5099,21 +5099,36 @@ function renderControllers() {
     var activePgs = userPgs.length;
     var sistemaPgHtml = "";
     if (userPgs.length > 0) {
+      // Ordenar por hora de inicio
+      var sortedPgs = userPgs.slice().sort(function(a, b){ return (a.start || 0) - (b.start || 0); });
       sistemaPgHtml += '<div style="padding:8px 16px;background:var(--panel2);border-bottom:1px solid var(--border)">';
       sistemaPgHtml += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--green);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px">● Programas activos en sistema</div>';
-      sistemaPgHtml += '<div style="display:grid;grid-template-columns:55px 1fr 80px 55px;gap:6px;padding-bottom:4px;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);margin-bottom:2px"><span>Inicio</span><span>Descripción</span><span>Días</span><span>Duración</span></div>';
-      for (var pi = 0; pi < userPgs.length; pi++) {
-        var up = userPgs[pi];
+      sistemaPgHtml += '<div style="display:grid;grid-template-columns:50px 42px 1fr 90px 52px;gap:6px;padding-bottom:4px;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);margin-bottom:2px"><span>Inicio</span><span>Prog</span><span>Zonas</span><span>Frecuencia</span><span>Dur.</span></div>';
+      for (var pi = 0; pi < sortedPgs.length; pi++) {
+        var up = sortedPgs[pi];
         var pgColor = up.programa === "A" ? "#22c55e" : up.programa === "B" ? "#38bdf8" : up.programa === "C" ? "#f59e0b" : "#a78bfa";
-        sistemaPgHtml += '<div style="display:grid;grid-template-columns:55px 1fr 80px 55px;gap:6px;padding:5px 0;border-bottom:1px solid var(--border);font-size:0.72rem;align-items:start">';
+        sistemaPgHtml += '<div style="display:grid;grid-template-columns:50px 42px 1fr 90px 52px;gap:6px;padding:5px 0;border-bottom:1px solid var(--border);font-size:0.72rem;align-items:start">';
         sistemaPgHtml += '<span style="font-family:var(--font-mono);color:var(--blue)">' + minToHHMM(up.start) + '</span>';
-        var desc = (up.programa ? '<span style="color:' + pgColor + ';font-weight:700">Pg.' + up.programa + '</span> ' : '') + (up.notes || '');
+        sistemaPgHtml += '<span style="color:' + pgColor + ';font-weight:700;font-family:var(--font-mono)">' + (up.programa ? 'Pg.' + up.programa : '—') + '</span>';
+        // Zonas: preferir zonasConMin si existe, si no usar zonas (array de ids)
+        var zonasLabel = '';
         if (up.zonasConMin && up.zonasConMin.length > 0) {
-          var zz = up.zonasConMin.map(function(z){ return 'Z'+normZonaId(z.id)+' '+z.min+'min'; }).join(' · ');
-          desc += '<br><span style="font-size:0.62rem;color:var(--muted)">' + zz + '</span>';
+          zonasLabel = up.zonasConMin.map(function(z){ return 'Z'+normZonaId(z.id)+' '+z.min+'min'; }).join(' · ');
+        } else if (up.zonas && up.zonas.length > 0) {
+          var zonaArr = Array.isArray(up.zonas) ? up.zonas : Object.values(up.zonas);
+          zonasLabel = zonaArr.map(function(z){ return 'Z'+normZonaId(z); }).join(' · ');
         }
-        sistemaPgHtml += '<span style="line-height:1.5">' + desc + '</span>';
-        sistemaPgHtml += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted)">' + buildDaysLabel(up) + '</span>';
+        var notaExtra = up.notes ? '<span style="color:var(--muted);font-size:0.62rem"> · ' + up.notes + '</span>' : '';
+        sistemaPgHtml += '<span style="line-height:1.5;font-size:0.68rem">' + (zonasLabel || '<span style="color:var(--muted)">—</span>') + notaExtra + '</span>';
+        // Frecuencia legible
+        var freqLabel = buildDaysLabel(up);
+        if (up.freqMode === "dias" && up.days) {
+          var dArr = Array.isArray(up.days) ? up.days : Object.values(up.days);
+          var ALL_DAYS = ["L","M","X","J","V","S","D"];
+          var allDays = ALL_DAYS.every(function(d){ return dArr.indexOf(d) >= 0; });
+          freqLabel = allDays ? "Todos los días" : dArr.join("-");
+        }
+        sistemaPgHtml += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted)">' + freqLabel + '</span>';
         sistemaPgHtml += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--text)">' + up.dur + ' min</span>';
         sistemaPgHtml += '</div>';
       }
@@ -5123,41 +5138,16 @@ function renderControllers() {
       sistemaPgHtml += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">Sin programas activos — usa ✏️ Programar Riego para agregar</div>';
       sistemaPgHtml += '</div>';
     }
-    var progs2 = (c.programas || []).slice().sort(function(a, b) {
-      return (a.pg || "zzz").toString().toUpperCase().localeCompare((b.pg || "zzz").toString().toUpperCase(), 'es', { numeric: true });
-    });
-    var pgHtml = "";
-    if (progs2.length > 0) {
-      var pgRows = "";
-      for (var pi = 0; pi < progs2.length; pi++) {
-        var pg = progs2[pi];
-        var empty = pg.durMin === 0;
-        var pgColor2 = pg.pg.charAt(0) === "A" ? "#22c55e" : pg.pg.charAt(0) === "B" ? "#38bdf8" : pg.pg.charAt(0) === "C" ? "#f59e0b" : "#a78bfa";
-        pgRows += '<div style="display:grid;grid-template-columns:60px 80px 55px 1fr;gap:6px;padding:4px 0;border-bottom:1px solid var(--border);font-size:0.68rem">';
-        pgRows += '<span style="font-family:var(--font-mono);color:' + pgColor2 + ';font-weight:700">' + pg.pg + '</span>';
-        pgRows += '<span style="font-family:var(--font-mono);color:var(--muted);font-size:0.6rem">' + pg.dias + '</span>';
-        pgRows += '<span style="font-family:var(--font-mono);color:var(--blue)">' + (empty ? "—" : pg.inicio) + '</span>';
-        pgRows += '<span style="color:' + (empty ? "var(--muted)" : "var(--text)") + ';line-height:1.4">' + (empty ? "Sin riego" : pg.zonas) + '</span>';
-        pgRows += '</div>';
-      }
-      pgHtml = '<details style="border-bottom:1px solid var(--border)">'
-        + '<summary style="padding:6px 16px;font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);cursor:pointer;list-style:none;background:var(--panel)">▶ Referencia Excel (original)</summary>'
-        + '<div style="padding:6px 16px 10px;background:var(--panel)">'
-        + '<div style="display:grid;grid-template-columns:60px 80px 55px 1fr;gap:6px;padding-bottom:4px;font-size:0.58rem;font-family:var(--font-mono);color:var(--muted);text-transform:uppercase;border-bottom:1px solid var(--border);margin-bottom:2px"><span>Prog</span><span>Días</span><span>Inicio</span><span>Zonas</span></div>'
-        + pgRows + '</div></details>';
-    }
     var zonaHtml = "";
     for (var zi = 0; zi < c.zonas.length; zi++) {
       var z = c.zonas[zi];
       zonaHtml += '<div class="zone-row"><div class="zone-num">Z' + z.z + '</div><div class="zone-desc">' + z.desc + '</div></div>';
     }
-    var userPgHtml = ""; // ya incluido en sistemaPgHtml arriba
     html += '<div class="ctrl-card ' + cardClass + '">';
     html += '<div class="ctrl-header"><div class="ctrl-num">' + c.n + '</div>';
     html += '<div style="flex:1"><div class="ctrl-title"><span class="status-dot ' + dotClass + '"></span>' + c.name + pumpBadgeHtml + '</div>';
     html += '<div class="ctrl-clave">Clave: ' + (currentRole !== "visitante" ? c.clave : "••••") + ' · ' + c.zonas.length + ' zona' + (c.zonas.length > 1 ? "s" : "") + ' · ' + activePgs + ' prog. activo' + (activePgs !== 1 ? "s" : "") + '</div></div></div>';
     html += sistemaPgHtml;
-    html += pgHtml;
     html += '<details><summary style="padding:8px 16px;font-size:0.7rem;font-family:var(--font-mono);color:var(--muted);cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px"><span>▶</span> Ver ' + c.zonas.length + ' zona' + (c.zonas.length > 1 ? "s" : "") + ' detalladas</summary>';
     html += '<div class="ctrl-zones">' + zonaHtml + '</div></details>';
     // Bomba — leer desde PUMP_GROUPS
