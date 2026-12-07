@@ -4426,11 +4426,20 @@ function runOptimizer2() {
     }
     if (!conflictosDia.length) continue;
 
-    detalleHtml += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;margin-bottom:5px;background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.35);border-radius:8px">';
-    detalleHtml += '<div style="width:24px;height:24px;border-radius:50%;background:' + bc3.bg + ';color:' + bc3.color + ';font-size:0.68rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">' + (gd.icon||"?") + '</div>';
+    var detId = 'det-intra-' + gi3;
+    var nConf = conflictosDia.reduce(function(acc,cd){ return acc + cd.pairs.length; }, 0);
+    detalleHtml += '<div style="margin-bottom:5px;background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.35);border-radius:8px;overflow:hidden">';
+    // Encabezado clickeable
+    detalleHtml += '<div onclick="(function(el){var b=document.getElementById(\'' + detId + '\');var arr=el.querySelector(\'.arr\');if(b.style.display===\'none\'){b.style.display=\'\';arr.textContent=\'▲\';}else{b.style.display=\'none\';arr.textContent=\'▼\';}})(this)" style="display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;user-select:none">';
+    detalleHtml += '<div style="width:24px;height:24px;border-radius:50%;background:' + bc3.bg + ';color:' + bc3.color + ';font-size:0.68rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (gd.icon||"?") + '</div>';
     detalleHtml += '<div style="flex:1;min-width:0">';
-    detalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fca5a5;margin-bottom:1px">🔴 ' + gd.name + ' — bomba compartida con traslape</div>';
-    detalleHtml += '<div style="font-size:0.62rem;color:var(--muted);margin-bottom:5px">' + gd.sectors.map(function(s,i){ return 'N°'+s+' '+(gd.names[i]||''); }).join(' · ') + '</div>';
+    detalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fca5a5">🔴 ' + gd.name + ' — bomba compartida con traslape</div>';
+    detalleHtml += '<div style="font-size:0.62rem;color:var(--muted)">' + gd.sectors.map(function(s,i){ return 'N°'+s+' '+(gd.names[i]||''); }).join(' · ') + ' · <strong style="color:#fca5a5">' + nConf + ' conflicto' + (nConf!==1?'s':'') + '</strong></div>';
+    detalleHtml += '</div>';
+    detalleHtml += '<span class="arr" style="font-size:0.65rem;color:var(--muted);flex-shrink:0">▼</span>';
+    detalleHtml += '</div>';
+    // Cuerpo colapsado
+    detalleHtml += '<div id="' + detId + '" style="display:none;padding:0 10px 8px">';
 
     for (var cd = 0; cd < conflictosDia.length; cd++) {
       var cdia = conflictosDia[cd];
@@ -4481,14 +4490,23 @@ function runOptimizer2() {
       }
       if (!diasConflicto.length) continue;
 
-      interDetalleHtml += '<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;margin-bottom:5px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:8px">';
-      // Dos badges de bomba
-      interDetalleHtml += '<div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0;margin-top:1px">';
+      var interDetId = 'det-inter-' + pgA_j + '-' + pgB_j;
+      var nInterConf = diasConflicto.reduce(function(acc,d){ return acc + d.progLines.length; }, 0);
+      interDetalleHtml += '<div style="margin-bottom:5px;background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.35);border-radius:8px;overflow:hidden">';
+      // Encabezado clickeable
+      interDetalleHtml += '<div onclick="(function(el){var b=document.getElementById(\'' + interDetId + '\');var arr=el.querySelector(\'.arr\');if(b.style.display===\'none\'){b.style.display=\'\';arr.textContent=\'▲\';}else{b.style.display=\'none\';arr.textContent=\'▼\';}})(this)" style="display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;user-select:none">';
+      interDetalleHtml += '<div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0">';
       interDetalleHtml += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc_a.bg + ';color:' + bc_a.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center">' + (pgAn.icon||"?") + '</div>';
       interDetalleHtml += '<div style="width:22px;height:22px;border-radius:50%;background:' + bc_b.bg + ';color:' + bc_b.color + ';font-size:0.65rem;font-weight:700;display:flex;align-items:center;justify-content:center">' + (pgBn.icon||"?") + '</div>';
       interDetalleHtml += '</div>';
       interDetalleHtml += '<div style="flex:1;min-width:0">';
-      interDetalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fcd34d;margin-bottom:4px">⚠ ' + pgAn.name + ' y ' + pgBn.name + ' operan simultáneamente</div>';
+      interDetalleHtml += '<div style="font-weight:700;font-size:0.76rem;color:#fcd34d">⚠ ' + pgAn.name + ' y ' + pgBn.name + ' operan simultáneamente</div>';
+      interDetalleHtml += '<div style="font-size:0.62rem;color:var(--muted)"><strong style="color:#fcd34d">' + nInterConf + ' traslape' + (nInterConf!==1?'s':'') + '</strong> en ' + diasConflicto.length + ' día' + (diasConflicto.length!==1?'s':'') + '</div>';
+      interDetalleHtml += '</div>';
+      interDetalleHtml += '<span class="arr" style="font-size:0.65rem;color:var(--muted);flex-shrink:0">▼</span>';
+      interDetalleHtml += '</div>';
+      // Cuerpo colapsado
+      interDetalleHtml += '<div id="' + interDetId + '" style="display:none;padding:0 10px 8px">';
 
       for (var dc = 0; dc < diasConflicto.length; dc++) {
         var dco = diasConflicto[dc];
@@ -4520,7 +4538,8 @@ function runOptimizer2() {
         }
         interDetalleHtml += '</div>';
       }
-      interDetalleHtml += '</div></div>';
+      interDetalleHtml += '</div>'; // cierra cuerpo colapsado
+      interDetalleHtml += '</div>'; // cierra card
     }
   }
 
