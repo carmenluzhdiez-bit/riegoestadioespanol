@@ -4410,7 +4410,88 @@ function runOptimizer2() {
     }
     html += '</div>';
 
-    // Una fila por día — con Gantt actual + Gantt propuesto + tabla detalle
+    // ── Propuesta global única por bomba (horario fijo para toda la semana) ──
+    // Busca el peor caso: el día con más sectores conflictivos simultáneos.
+    // La secuencia se calcula UNA VEZ y aplica igual a todos los días.
+    // Lógica: para cada sector, tomar su inicio más temprano entre todos los días
+    // con conflicto, y su duración total (suma de programas). Encadenar con 15 min.
+    var propuestaGlobal = []; // [{snum, sname, dur, origStart, newStart, programa}]
+    var hayConflictoPG = esIntraPG || esInterPG;
+    if (hayConflictoPG && pg.sectors.length > 1) {
+      // Recoger todos los sectores del grupo con sus duraciones totales
+      // usando el inicio más temprano observado en cualquier día con conflicto
+      var sectInfoG = {};
+      for (var sgi = 0; sgi < pg.sectors.length; sgi++) {
+        var snum_g = pg.sectors[sgi];
+        var sname_g = pg.names[sgi] || ('N°' + snum_g);
+        var earliestG = 9999, totalDurG = 0, pgLabelG = '';
+        for (var dgi = 0; dgi < gridDates.length; dgi++) {
+          var conflictDayG = !!intraConflicto[gi2 + "-" + dgi] || !!interMap["pg-" + gi2 + "-" + dgi];
+          if (!conflictDayG) continue;
+          var sprogsG = PROGRAMS.filter(function(p){ return p.sectorN === snum_g && programRunsOnDateObj(p, gridDates[dgi]); });
+          if (!sprogsG.length) continue;
+          var dayDur = sprogsG.reduce(function(acc,p){ return acc+p.dur; }, 0);
+          var dayStart = sprogsG.reduce(function(acc,p){ return Math.min(acc,p.start); }, 9999);
+          if (dayStart < earliestG) { earliestG = dayStart; totalDurG = dayDur; pgLabelG = sprogsG[0].programa || ''; }
+        }
+        // Si no aparece en día con conflicto, buscar en cualquier día
+        if (earliestG === 9999) {
+          for (var dgi2 = 0; dgi2 < gridDates.length; dgi2++) {
+            var sprogsG2 = PROGRAMS.filter(function(p){ return p.sectorN === snum_g && programRunsOnDateObj(p, gridDates[dgi2]); });
+            if (!sprogsG2.length) continue;
+            var ds2 = sprogsG2.reduce(function(acc,p){ return Math.min(acc,p.start); }, 9999);
+            var dd2 = sprogsG2.reduce(function(acc,p){ return acc+p.dur; }, 0);
+            if (ds2 < earliestG) { earliestG = ds2; totalDurG = dd2; pgLabelG = sprogsG2[0].programa || ''; }
+          }
+        }
+        if (earliestG < 9999) sectInfoG[snum_g] = { snum: snum_g, sname: sname_g, dur: totalDurG, origStart: earliestG, programa: pgLabelG };
+      }
+      var sectArrG = Object.keys(sectInfoG).map(function(k){ return sectInfoG[k]; });
+      sectArrG.sort(function(a,b){ return a.origStart - b.origStart; });
+      var cursorG = sectArrG.length ? sectArrG[0].origStart : 0;
+      for (var sag = 0; sag < sectArrG.length; sag++) {
+        propuestaGlobal.push({ snum: sectArrG[sag].snum, sname: sectArrG[sag].sname,
+          dur: sectArrG[sag].dur, origStart: sectArrG[sag].origStart,
+          newStart: cursorG, programa: sectArrG[sag].programa });
+        cursorG += sectArrG[sag].dur + 15;
+      }
+    }
+
+    // Mapa sectorN → newStart propuesto (para usarlo en el Gantt propuesto de cada día)
+    var propuestaMap = {};
+    for (var pmi = 0; pmi < propuestaGlobal.length; pmi++) {
+      propuestaMap[propuestaGlobal[pmi].snum] = propuestaGlobal[pmi].newStart;
+    }
+
+    // Caja resumen de propuesta global (antes de los días)
+    if (propuestaGlobal.length > 0) {
+      html += '<div style="margin:0 0 8px;padding:7px 10px;background:rgba(74,222,128,0.07);border:1px solid rgba(74,222,128,0.2);border-radius:6px">';
+      html += '<div style="font-size:0.65rem;font-family:var(--font-mono);color:#4ade80;font-weight:700;margin-bottom:5px">📋 Propuesta de horario fijo para esta semana</div>';
+      html += '<div style="font-size:0.6rem;color:var(--muted);font-family:var(--font-mono);margin-bottom:6px">Aplica estos inicios en ✏️ Programar Riego — rigen para todos los días que corre cada programa.</div>';
+      for (var pgi2 = 0; pgi2 < propuestaGlobal.length; pgi2++) {
+        var pg2 = propuestaGlobal[pgi2];
+        var pgColor2 = sectorColorMap[pg2.snum] || '#4ade80';
+        var changed2 = pg2.newStart !== pg2.origStart;
+        html += '<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.05)">';
+        html += '<div style="width:8px;height:8px;border-radius:50%;background:' + pgColor2 + ';flex-shrink:0"></div>';
+        html += '<span style="font-size:0.68rem;font-family:var(--font-mono);color:var(--text);min-width:120px;font-weight:700">N°' + pg2.snum + ' ' + pg2.sname + '</span>';
+        html += '<span style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted)">dur: ' + pg2.dur + ' min</span>';
+        html += '<span style="margin-left:auto;font-size:0.72rem;font-family:var(--font-mono)">';
+        if (changed2) {
+          html += '<span style="color:#ef4444;text-decoration:line-through;margin-right:6px">' + fmtMin(pg2.origStart) + '</span>';
+          html += '<span style="color:#4ade80;font-weight:700">→ ' + fmtMin(pg2.newStart) + '</span>';
+        } else {
+          html += '<span style="color:#4ade80">' + fmtMin(pg2.newStart) + '</span>';
+          html += '<span style="color:var(--muted);font-size:0.6rem"> sin cambio</span>';
+        }
+        html += '</span></div>';
+      }
+      var lastPG = propuestaGlobal[propuestaGlobal.length-1];
+      html += '<div style="margin-top:5px;font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">Fin total del grupo: <span style="color:#4ade80">' + fmtMin(lastPG.newStart + lastPG.dur) + '</span> · buffer entre sectores: 15 min</div>';
+      html += '</div>';
+    }
+
+    // Una fila por día — Gantt actual + Gantt con propuesta aplicada
     for (var dg = 0; dg < gridDates.length; dg++) {
       var dateG = gridDates[dg];
       var isHoyG = isToday(dateG);
@@ -4421,7 +4502,7 @@ function runOptimizer2() {
       var dayLabel = fmtDateHeader(dateG).replace('<br>', ' ');
       var dayColor = isHoyG ? '#4ade80' : (esCriticoDia ? '#fca5a5' : (esInterDia ? '#fcd34d' : 'var(--muted)'));
 
-      // Recoger bloques actuales del grupo para este día
+      // Bloques actuales (horarios reales de Firebase)
       var bloquesActuales = [];
       for (var sba = 0; sba < pg.sectors.length; sba++) {
         var snum_a = pg.sectors[sba];
@@ -4434,54 +4515,42 @@ function runOptimizer2() {
       }
       bloquesActuales.sort(function(a,b){ return a.start - b.start; });
 
-      // Calcular bloques propuestos (secuencia sin traslape)
+      // Bloques con propuesta aplicada (mismo horario fijo para todos los días)
       var bloquesPropuestos = [];
-      if (hayConflictoDia && bloquesActuales.length > 1) {
-        // Agrupar por sector y tomar el inicio más temprano
-        var sectPg = {};
-        for (var sbp = 0; sbp < pg.sectors.length; sbp++) {
-          var snum_p = pg.sectors[sbp];
-          var sname_p = pg.names[sbp] || ('N°'+snum_p);
-          var sprogs_p = PROGRAMS.filter(function(p){ return p.sectorN === snum_p && programRunsOnDateObj(p, dateG); });
-          if (!sprogs_p.length) continue;
-          var durP = sprogs_p.reduce(function(acc,p){ return acc+p.dur; }, 0);
-          var stP  = sprogs_p.reduce(function(acc,p){ return Math.min(acc,p.start); }, 9999);
-          var pgP  = sprogs_p[0].programa || '';
-          sectPg[snum_p] = { snum: snum_p, sname: sname_p, dur: durP, origStart: stP, programa: pgP };
+      if (propuestaGlobal.length > 0) {
+        for (var sbp2 = 0; sbp2 < pg.sectors.length; sbp2++) {
+          var snum_p2 = pg.sectors[sbp2];
+          var sname_p2 = pg.names[sbp2] || ('N°'+snum_p2);
+          var sprogs_p2 = PROGRAMS.filter(function(p){ return p.sectorN === snum_p2 && programRunsOnDateObj(p, dateG); });
+          if (!sprogs_p2.length) continue;
+          var durP2 = sprogs_p2.reduce(function(acc,p){ return acc+p.dur; }, 0);
+          var newStartP2 = (snum_p2 in propuestaMap) ? propuestaMap[snum_p2] : sprogs_p2[0].start;
+          var pgP2 = sprogs_p2[0].programa || '';
+          bloquesPropuestos.push({ start: newStartP2, dur: durP2, snum: snum_p2, sname: sname_p2, programa: pgP2 });
         }
-        var sectArr = Object.keys(sectPg).map(function(k){ return sectPg[k]; });
-        sectArr.sort(function(a,b){ return a.origStart - b.origStart; });
-        var cursor = sectArr.length ? sectArr[0].origStart : 0;
-        for (var spi2 = 0; spi2 < sectArr.length; spi2++) {
-          bloquesPropuestos.push({ start: cursor, dur: sectArr[spi2].dur,
-            snum: sectArr[spi2].snum, sname: sectArr[spi2].sname, programa: sectArr[spi2].programa });
-          cursor = cursor + sectArr[spi2].dur + 15;
-        }
+        bloquesPropuestos.sort(function(a,b){ return a.start - b.start; });
       }
 
       html += '<div style="margin-bottom:6px;padding:4px 6px;border-radius:5px;background:' + rowBg + '">';
-      // Etiqueta del día
       html += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:' + dayColor + ';font-weight:' + (isHoyG?'700':'400') + ';margin-bottom:3px">' + dayLabel + (isHoyG ? ' ← hoy' : '') + '</div>';
 
       if (!bloquesActuales.length) {
         html += '<div style="font-size:0.6rem;color:var(--muted);font-family:var(--font-mono);padding:2px 0">— sin riego este día</div>';
       } else {
-        // Fila actual
+        // Gantt actual
         html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">';
         html += '<div style="width:48px;flex-shrink:0;font-size:0.55rem;font-family:var(--font-mono);color:var(--muted);text-align:right">actual</div>';
         html += '<div style="flex:1">' + buildGanttBars(bloquesActuales, hayConflictoDia) + '</div>';
         html += '</div>';
-        // Tabla detalle actual
-        html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesActuales, 'actual') + '</div>';
+        html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesActuales) + '</div>';
 
-        // Fila propuesta (solo si hay conflicto)
-        if (bloquesPropuestos.length > 0) {
+        // Gantt con propuesta aplicada
+        if (bloquesPropuestos.length > 0 && hayConflictoPG) {
           html += '<div style="display:flex;align-items:center;gap:6px;margin-top:4px;margin-bottom:2px">';
           html += '<div style="width:48px;flex-shrink:0;font-size:0.55rem;font-family:var(--font-mono);color:#4ade80;text-align:right">propuesta</div>';
           html += '<div style="flex:1">' + buildGanttBars(bloquesPropuestos, false) + '</div>';
           html += '</div>';
-          // Tabla detalle propuesto
-          html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesPropuestos, 'propuesta') + '</div>';
+          html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesPropuestos) + '</div>';
         }
       }
       html += '</div>'; // cierra fila día
