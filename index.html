@@ -4305,33 +4305,64 @@ function runOptimizer2() {
 
   // Función: construir Gantt de un grupo para un día
   // Retorna HTML con barras proporcionales sobre 24h (1440 min)
-  function buildGanttDay(pg, dateObj, intraConflictFlag, interConflictFlag) {
-    var TOTAL = 1440;
-    var gantt = '<div style="position:relative;height:18px;background:rgba(255,255,255,0.04);border-radius:3px;overflow:hidden">';
-    // Franja ventana nocturna (22:00–24:00 y 00:00–07:00)
-    gantt += '<div style="position:absolute;top:0;left:' + (22*60/TOTAL*100).toFixed(1) + '%;width:' + (2*60/TOTAL*100).toFixed(1) + '%;height:100%;background:rgba(74,222,128,0.07)"></div>';
-    gantt += '<div style="position:absolute;top:0;left:0;width:' + (7*60/TOTAL*100).toFixed(1) + '%;height:100%;background:rgba(74,222,128,0.07)"></div>';
-    var anyBar = false;
-    for (var si = 0; si < pg.sectors.length; si++) {
-      var snum = pg.sectors[si];
-      var sprogs = PROGRAMS.filter(function(p){ return p.sectorN === snum && programRunsOnDateObj(p, dateObj); });
-      for (var spi = 0; spi < sprogs.length; spi++) {
-        var sp = sprogs[spi];
-        var left = (sp.start % TOTAL) / TOTAL * 100;
-        var width = Math.min(sp.dur / TOTAL * 100, 100 - left);
-        // Color según estado
-        var barColor = intraConflictFlag ? '#ef4444' : interConflictFlag ? '#fbbf24' : (!isNocturno(sp.start, sp.start + sp.dur) ? '#a78bfa' : '#4ade80');
-        var label = 'N°' + snum + (sp.programa ? ' Pg.' + sp.programa : '');
-        gantt += '<div title="' + label + ' ' + fmtMin(sp.start) + '–' + fmtMin(sp.start+sp.dur) + '" style="position:absolute;top:2px;bottom:2px;left:' + left.toFixed(2) + '%;width:' + Math.max(width, 0.8).toFixed(2) + '%;background:' + barColor + ';border-radius:2px;opacity:0.85"></div>';
-        anyBar = true;
+  // ── Helpers Gantt ──────────────────────────────────────────────────────────
+  var GANTT_SECTOR_COLORS = ["#38bdf8","#f59e0b","#a78bfa","#34d399","#f87171","#fb923c","#e879f9","#4ade80"];
+
+  // Mapa sectorN → color fijo para toda la función
+  var sectorColorMap = {};
+  var sectorColorIdx = 0;
+  for (var sci = 0; sci < allPGs.length; sci++) {
+    for (var scj = 0; scj < allPGs[sci].sectors.length; scj++) {
+      var scn = allPGs[sci].sectors[scj];
+      if (!(scn in sectorColorMap)) {
+        sectorColorMap[scn] = GANTT_SECTOR_COLORS[sectorColorIdx % GANTT_SECTOR_COLORS.length];
+        sectorColorIdx++;
       }
     }
-    if (!anyBar) gantt += '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:0.55rem;color:var(--muted)">—</div>';
-    gantt += '</div>';
-    return gantt;
   }
 
-  // Gantt: una sección por grupo de bomba, una fila por día
+  // Construye una barra Gantt para una lista de bloques [{start, dur, snum, label}]
+  // con borde rojo si hay conflicto
+  function buildGanttBars(bloques, hasConflict) {
+    var TOTAL = 1440;
+    var g = '<div style="position:relative;height:20px;background:rgba(255,255,255,0.04);border-radius:3px;overflow:hidden;border:1px solid ' + (hasConflict ? 'rgba(239,68,68,0.4)' : 'rgba(255,255,255,0.06)') + '">';
+    // Franjas ventana nocturna
+    g += '<div style="position:absolute;top:0;left:' + (22*60/TOTAL*100).toFixed(1) + '%;width:' + (2*60/TOTAL*100).toFixed(1) + '%;height:100%;background:rgba(74,222,128,0.06)"></div>';
+    g += '<div style="position:absolute;top:0;left:0;width:' + (7*60/TOTAL*100).toFixed(1) + '%;height:100%;background:rgba(74,222,128,0.06)"></div>';
+    if (!bloques.length) {
+      g += '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:0.52rem;color:var(--muted)">sin riego</div>';
+    }
+    for (var bi = 0; bi < bloques.length; bi++) {
+      var b = bloques[bi];
+      var left = (b.start % TOTAL) / TOTAL * 100;
+      var width = Math.max(Math.min(b.dur / TOTAL * 100, 100 - left), 0.6);
+      var bcolor = sectorColorMap[b.snum] || '#4ade80';
+      g += '<div style="position:absolute;top:2px;bottom:2px;left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%;background:' + bcolor + ';border-radius:2px;opacity:0.9"></div>';
+    }
+    g += '</div>';
+    return g;
+  }
+
+  // Tabla de detalle: lista de sectores con horario inicio–fin
+  function buildDetalleTabla(bloques, labelPrefix) {
+    if (!bloques.length) return '';
+    var t = '<div style="margin-top:3px;padding:3px 6px;background:rgba(0,0,0,0.15);border-radius:4px">';
+    for (var bi = 0; bi < bloques.length; bi++) {
+      var b = bloques[bi];
+      var bcolor = sectorColorMap[b.snum] || '#4ade80';
+      t += '<div style="display:flex;align-items:center;gap:5px;padding:1px 0;border-bottom:1px solid rgba(255,255,255,0.05)">';
+      t += '<div style="width:8px;height:8px;border-radius:50%;background:' + bcolor + ';flex-shrink:0"></div>';
+      t += '<span style="font-size:0.65rem;font-family:var(--font-mono);color:var(--text);min-width:100px">N°' + b.snum + ' ' + b.sname + '</span>';
+      t += '<span style="font-size:0.65rem;font-family:var(--font-mono);color:#38bdf8">' + fmtMin(b.start) + '–' + fmtMin(b.start + b.dur) + '</span>';
+      t += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">(' + b.dur + ' min)</span>';
+      if (b.programa) t += '<span style="font-size:0.58rem;padding:0 3px;border-radius:2px;background:rgba(255,255,255,0.08);color:var(--muted)">Pg.' + b.programa + '</span>';
+      t += '</div>';
+    }
+    t += '</div>';
+    return t;
+  }
+
+  // Gantt: una tarjeta por grupo de bomba
   for (var gi2 = 0; gi2 < allPGs.length; gi2++) {
     var pg = allPGs[gi2];
     var bc = badgeColors[gi2 % badgeColors.length];
@@ -4346,43 +4377,116 @@ function runOptimizer2() {
     if (esIntraPG) { hayAlgunCritico = true; hayAlgunConflicto = true; }
     else if (esInterPG) { hayAlgunConflicto = true; }
 
-    // Encabezado del grupo
     var pgHeaderColor = esIntraPG ? '#fca5a5' : esInterPG ? '#fcd34d' : 'var(--text)';
     html += '<div style="margin-bottom:10px;border:1px solid var(--border);border-radius:8px;overflow:hidden">';
+    // Encabezado
     html += '<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--panel2);border-bottom:1px solid var(--border)">';
     html += '<div style="width:20px;height:20px;border-radius:50%;background:' + bc.bg + ';color:' + bc.color + ';font-size:0.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">' + (pg.icon||"?") + '</div>';
     html += '<span style="font-size:0.72rem;font-weight:700;color:' + pgHeaderColor + '">' + pg.name + '</span>';
-    if (pg.sectors.length > 1) html += '<span style="font-size:0.6rem;color:var(--muted);font-family:var(--font-mono)">· compartida: ' + pg.sectors.map(function(s,i){ return 'N°'+s; }).join(', ') + '</span>';
+    if (pg.sectors.length > 1) html += '<span style="font-size:0.6rem;color:var(--muted);font-family:var(--font-mono)">· ' + pg.sectors.map(function(s){ return 'N°'+s; }).join(', ') + '</span>';
     if (esIntraPG) html += '<span style="margin-left:auto;font-size:0.62rem;color:#ef4444;font-family:var(--font-mono)">🔴 traslape interno</span>';
     else if (esInterPG) html += '<span style="margin-left:auto;font-size:0.62rem;color:#fbbf24;font-family:var(--font-mono)">⚠ toca otra bomba</span>';
     html += '</div>';
 
-    // Tabla Gantt: eje X = hora (00:00–24:00), filas = días de la semana
     html += '<div style="padding:6px 10px 10px">';
-    // Marcadores de hora (00, 06, 12, 18, 24)
-    html += '<div style="position:relative;height:14px;margin-bottom:2px">';
-    var hmarks = [0, 360, 720, 1080, 1440];
-    var hlabels = ["00:00","06:00","12:00","18:00","24:00"];
-    for (var hm = 0; hm < hmarks.length; hm++) {
-      var hleft = (hmarks[hm] / 1440 * 100).toFixed(1);
-      html += '<span style="position:absolute;left:' + hleft + '%;transform:translateX(-50%);font-size:0.5rem;color:var(--muted);font-family:var(--font-mono)">' + hlabels[hm] + '</span>';
+    // Eje de horas
+    html += '<div style="display:flex;margin-bottom:2px;padding-left:52px">';
+    html += '<div style="flex:1;position:relative;height:12px">';
+    var hmarks2 = [0,360,720,1080,1440];
+    var hlabels2 = ["00:00","06:00","12:00","18:00","24:00"];
+    for (var hm2 = 0; hm2 < hmarks2.length; hm2++) {
+      html += '<span style="position:absolute;left:' + (hmarks2[hm2]/1440*100).toFixed(1) + '%;transform:translateX(-50%);font-size:0.48rem;color:var(--muted);font-family:var(--font-mono)">' + hlabels2[hm2] + '</span>';
+    }
+    html += '</div></div>';
+
+    // Leyenda de colores de sectores
+    html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;padding-left:52px">';
+    for (var sli = 0; sli < pg.sectors.length; sli++) {
+      var slnum = pg.sectors[sli];
+      var slname = pg.names[sli] || ('N°'+slnum);
+      var slcolor = sectorColorMap[slnum] || '#4ade80';
+      html += '<span style="display:inline-flex;align-items:center;gap:3px;font-size:0.58rem;font-family:var(--font-mono);color:var(--muted)">';
+      html += '<span style="width:8px;height:8px;border-radius:50%;background:' + slcolor + ';display:inline-block"></span>N°' + slnum + ' ' + slname + '</span>';
     }
     html += '</div>';
 
-    // Una fila por día
+    // Una fila por día — con Gantt actual + Gantt propuesto + tabla detalle
     for (var dg = 0; dg < gridDates.length; dg++) {
       var dateG = gridDates[dg];
       var isHoyG = isToday(dateG);
       var esCriticoDia = !!intraConflicto[gi2 + "-" + dg];
       var esInterDia   = !!interMap["pg-" + gi2 + "-" + dg];
-      var rowBg = esCriticoDia ? 'rgba(239,68,68,0.06)' : esInterDia ? 'rgba(251,191,36,0.05)' : 'transparent';
+      var hayConflictoDia = esCriticoDia || esInterDia;
+      var rowBg = esCriticoDia ? 'rgba(239,68,68,0.05)' : esInterDia ? 'rgba(251,191,36,0.04)' : 'transparent';
       var dayLabel = fmtDateHeader(dateG).replace('<br>', ' ');
-      html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;padding:2px 4px;border-radius:4px;background:' + rowBg + '">';
-      html += '<div style="width:52px;flex-shrink:0;font-size:0.58rem;font-family:var(--font-mono);color:' + (isHoyG ? '#4ade80' : (esCriticoDia ? '#fca5a5' : (esInterDia ? '#fcd34d' : 'var(--muted)'))) + ';font-weight:' + (isHoyG ? '700' : '400') + ';text-align:right">' + dayLabel + '</div>';
-      html += '<div style="flex:1">' + buildGanttDay(pg, dateG, esCriticoDia, esInterDia) + '</div>';
-      html += '</div>';
+      var dayColor = isHoyG ? '#4ade80' : (esCriticoDia ? '#fca5a5' : (esInterDia ? '#fcd34d' : 'var(--muted)'));
+
+      // Recoger bloques actuales del grupo para este día
+      var bloquesActuales = [];
+      for (var sba = 0; sba < pg.sectors.length; sba++) {
+        var snum_a = pg.sectors[sba];
+        var sname_a = pg.names[sba] || ('N°'+snum_a);
+        var sprogs_a = PROGRAMS.filter(function(p){ return p.sectorN === snum_a && programRunsOnDateObj(p, dateG); });
+        for (var spai = 0; spai < sprogs_a.length; spai++) {
+          bloquesActuales.push({ start: sprogs_a[spai].start, dur: sprogs_a[spai].dur,
+            snum: snum_a, sname: sname_a, programa: sprogs_a[spai].programa });
+        }
+      }
+      bloquesActuales.sort(function(a,b){ return a.start - b.start; });
+
+      // Calcular bloques propuestos (secuencia sin traslape)
+      var bloquesPropuestos = [];
+      if (hayConflictoDia && bloquesActuales.length > 1) {
+        // Agrupar por sector y tomar el inicio más temprano
+        var sectPg = {};
+        for (var sbp = 0; sbp < pg.sectors.length; sbp++) {
+          var snum_p = pg.sectors[sbp];
+          var sname_p = pg.names[sbp] || ('N°'+snum_p);
+          var sprogs_p = PROGRAMS.filter(function(p){ return p.sectorN === snum_p && programRunsOnDateObj(p, dateG); });
+          if (!sprogs_p.length) continue;
+          var durP = sprogs_p.reduce(function(acc,p){ return acc+p.dur; }, 0);
+          var stP  = sprogs_p.reduce(function(acc,p){ return Math.min(acc,p.start); }, 9999);
+          var pgP  = sprogs_p[0].programa || '';
+          sectPg[snum_p] = { snum: snum_p, sname: sname_p, dur: durP, origStart: stP, programa: pgP };
+        }
+        var sectArr = Object.keys(sectPg).map(function(k){ return sectPg[k]; });
+        sectArr.sort(function(a,b){ return a.origStart - b.origStart; });
+        var cursor = sectArr.length ? sectArr[0].origStart : 0;
+        for (var spi2 = 0; spi2 < sectArr.length; spi2++) {
+          bloquesPropuestos.push({ start: cursor, dur: sectArr[spi2].dur,
+            snum: sectArr[spi2].snum, sname: sectArr[spi2].sname, programa: sectArr[spi2].programa });
+          cursor = cursor + sectArr[spi2].dur + 15;
+        }
+      }
+
+      html += '<div style="margin-bottom:6px;padding:4px 6px;border-radius:5px;background:' + rowBg + '">';
+      // Etiqueta del día
+      html += '<div style="font-size:0.6rem;font-family:var(--font-mono);color:' + dayColor + ';font-weight:' + (isHoyG?'700':'400') + ';margin-bottom:3px">' + dayLabel + (isHoyG ? ' ← hoy' : '') + '</div>';
+
+      if (!bloquesActuales.length) {
+        html += '<div style="font-size:0.6rem;color:var(--muted);font-family:var(--font-mono);padding:2px 0">— sin riego este día</div>';
+      } else {
+        // Fila actual
+        html += '<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">';
+        html += '<div style="width:48px;flex-shrink:0;font-size:0.55rem;font-family:var(--font-mono);color:var(--muted);text-align:right">actual</div>';
+        html += '<div style="flex:1">' + buildGanttBars(bloquesActuales, hayConflictoDia) + '</div>';
+        html += '</div>';
+        // Tabla detalle actual
+        html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesActuales, 'actual') + '</div>';
+
+        // Fila propuesta (solo si hay conflicto)
+        if (bloquesPropuestos.length > 0) {
+          html += '<div style="display:flex;align-items:center;gap:6px;margin-top:4px;margin-bottom:2px">';
+          html += '<div style="width:48px;flex-shrink:0;font-size:0.55rem;font-family:var(--font-mono);color:#4ade80;text-align:right">propuesta</div>';
+          html += '<div style="flex:1">' + buildGanttBars(bloquesPropuestos, false) + '</div>';
+          html += '</div>';
+          // Tabla detalle propuesto
+          html += '<div style="padding-left:54px">' + buildDetalleTabla(bloquesPropuestos, 'propuesta') + '</div>';
+        }
+      }
+      html += '</div>'; // cierra fila día
     }
-    html += '</div></div>'; // cierra padding + card
+    html += '</div></div>'; // cierra padding + card bomba
   }
 
   // Banner resumen
