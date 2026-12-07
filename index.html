@@ -853,6 +853,20 @@
 </div>
 <div class="pane" id="pane-editor">
 
+  <!-- PANORAMA SEMANAL -->
+  <div style="margin-bottom:16px;border:1px solid var(--border);border-radius:12px;overflow:hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--border)">
+      <div>
+        <div style="font-weight:700;font-size:0.85rem">📅 Panorama semanal de riego</div>
+        <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px">Todos los programas · barra proporcional 00:00–24:00 · ventanas libres con duración</div>
+      </div>
+      <button onclick="buildPanoramaSemanal()" style="padding:5px 12px;background:rgba(74,222,128,0.12);border:1px solid rgba(74,222,128,0.3);border-radius:8px;color:#4ade80;font-family:var(--font-mono);font-size:0.68rem;font-weight:700;cursor:pointer">↺ Actualizar</button>
+    </div>
+    <div id="panorama-body" style="padding:12px 14px">
+      <div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem">Cargando…</div>
+    </div>
+  </div>
+
   <!-- Programas registrados + buscador -->
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
     <div class="section-title" style="margin:0">Programas registrados</div>
@@ -2360,7 +2374,7 @@ function showTab(id) {
   if (id === "pmr")           buildPMR();
   if (id === "wifi")          buildWifi();
   if (id === "conflictos")    buildConflictos();
-  if (id === "editor")        { if (!editorInitialized) { buildEditor(); editorInitialized = true; } else { renderPrograms(); runOptimizer2(); } }
+  if (id === "editor")        { if (!editorInitialized) { buildEditor(); editorInitialized = true; } else { renderPrograms(); runOptimizer2(); buildPanoramaSemanal(); } }
   if (id === "controladores") { ctrlCanalFilter = "all"; buildControllers(); }
   if (id === "config")        buildConfig();
   if (id === "reportes") {
@@ -3509,6 +3523,7 @@ function buildEditor() {
   updateFreqPreview();
   renderPrograms();
   runOptimizer2(); // diagnóstico automático al entrar
+  buildPanoramaSemanal();
   var today = new Date();
   var iso = today.getFullYear() + "-" + (today.getMonth() < 9 ? "0" : "") + (today.getMonth()+1) + "-" + (today.getDate() < 10 ? "0" : "") + today.getDate();
   var cs = document.getElementById("ed-cycle-start");
@@ -4046,6 +4061,186 @@ function cancelEdit() {
   if (warn) { warn.style.display = "none"; warn.textContent = ""; }
   renderPrograms();
   runOptimizer2(); // reanálizar al cerrar
+}
+
+// ── PANORAMA SEMANAL DE RIEGO ─────────────────────────────────────────────────
+function buildPanoramaSemanal() {
+  var body = document.getElementById("panorama-body");
+  if (!body) return;
+
+  // Colores por grupo de bomba (badge + barras)
+  var PUMP_COLORS = [
+    { bg:"#f59e0b", border:"#d97706", text:"#78350f" }, // ámbar
+    { bg:"#38bdf8", border:"#0284c7", text:"#0c4a6e" }, // celeste
+    { bg:"#a78bfa", border:"#7c3aed", text:"#2e1065" }, // violeta
+    { bg:"#fb7185", border:"#e11d48", text:"#4c0519" }, // rosa
+    { bg:"#34d399", border:"#059669", text:"#064e3b" }, // verde
+    { bg:"#f97316", border:"#ea580c", text:"#431407" }, // naranja
+  ];
+  var SOLO_COLOR = { bg:"#6b7280", border:"#4b5563", text:"#111827" }; // gris — sin bomba compartida
+
+  // Mapear sectorN → color de bomba
+  var sectorBombaColor = {}; // sectorN → {bg, border, text, bombaNombre}
+  var sectorBombaIdx   = {}; // sectorN → índice de grupo
+  for (var gi = 0; gi < PUMP_GROUPS.length; gi++) {
+    var pg = PUMP_GROUPS[gi];
+    var col = pg.sectors.length > 1 ? PUMP_COLORS[gi % PUMP_COLORS.length] : SOLO_COLOR;
+    for (var si = 0; si < pg.sectors.length; si++) {
+      sectorBombaColor[pg.sectors[si]] = col;
+      sectorBombaIdx[pg.sectors[si]]   = gi;
+    }
+  }
+
+  // Calcular los 7 días de la semana actual (lun→dom) partiendo de hoy
+  var today = new Date(); today.setHours(0,0,0,0);
+  var dow = today.getDay(); // 0=Dom
+  var offsetToMon = ((dow - 1) + 7) % 7;
+  var weekDays = [];
+  var DAY_NAMES_ES = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+  var MONTH_NAMES  = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+  for (var d = 0; d < 7; d++) {
+    var dd = new Date(today); dd.setDate(today.getDate() - offsetToMon + d);
+    weekDays.push(dd);
+  }
+
+  function fmtDayLabel(dt) {
+    return DAY_NAMES_ES[dt.getDay()] + " " + dt.getDate() + " " + MONTH_NAMES[dt.getMonth()];
+  }
+  function isHoyDt(dt) {
+    return dt.toDateString() === today.toDateString();
+  }
+  function progsOnDate(dateObj) {
+    // usa programRunsOnDateObj definida dentro de runOptimizer2 — reimplementar inline
+    var dowArr = ["D","L","M","X","J","V","S"];
+    var letter = dowArr[dateObj.getDay()];
+    return PROGRAMS.filter(function(p) {
+      if (!p || p.freqMode === "manual") return false;
+      if (p.freqMode === "dias") return (p.days || []).indexOf(letter) >= 0;
+      if (p.freqMode === "intervalo") {
+        var iv = parseInt(p.interval, 10);
+        if (!iv || iv < 1) return false;
+        if (iv === 1) return true;
+        if (!p.cycleStart) return false;
+        var base = new Date(p.cycleStart + "T00:00:00");
+        var diff = Math.round((dateObj - base) / 86400000);
+        return diff >= 0 && diff % iv === 0;
+      }
+      return false;
+    });
+  }
+
+  // Leyenda de bombas
+  var legendHtml = '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;align-items:center">';
+  legendHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted);margin-right:4px">Bombas:</span>';
+  for (var gi2 = 0; gi2 < PUMP_GROUPS.length; gi2++) {
+    var pg2 = PUMP_GROUPS[gi2];
+    var col2 = pg2.sectors.length > 1 ? PUMP_COLORS[gi2 % PUMP_COLORS.length] : SOLO_COLOR;
+    legendHtml += '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:10px;border:1px solid ' + col2.border + ';background:' + col2.bg + '20">';
+    legendHtml += '<span style="width:8px;height:8px;border-radius:50%;background:' + col2.bg + ';flex-shrink:0"></span>';
+    legendHtml += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--text);font-weight:600">' + (pg2.icon||"") + " " + pg2.name + '</span>';
+    legendHtml += '</span>';
+  }
+  legendHtml += '</div>';
+
+  // Eje de horas (00:00 … 24:00)
+  var axisHtml = '<div style="display:grid;grid-template-columns:68px 1fr;gap:0;margin-bottom:2px">';
+  axisHtml += '<div></div>';
+  axisHtml += '<div style="position:relative;height:14px">';
+  var axisHours = [0,3,6,9,12,15,18,21,24];
+  for (var ah = 0; ah < axisHours.length; ah++) {
+    var pct = (axisHours[ah] / 24 * 100).toFixed(1);
+    axisHtml += '<span style="position:absolute;left:' + pct + '%;transform:translateX(-50%);font-size:0.5rem;font-family:var(--font-mono);color:var(--muted)">' + (axisHours[ah] < 10 ? "0" : "") + axisHours[ah] + ":00</span>";
+  }
+  axisHtml += '</div></div>';
+
+  // Líneas verticales de fondo (cada 3h)
+  var gridLinesHtml = '';
+  for (var gl = 0; gl <= 8; gl++) {
+    var glPct = (gl / 8 * 100).toFixed(2);
+    gridLinesHtml += '<div style="position:absolute;top:0;bottom:0;left:' + glPct + '%;width:1px;background:rgba(255,255,255,0.06)"></div>';
+  }
+
+  // Una fila por día
+  var rowsHtml = "";
+  for (var di = 0; di < weekDays.length; di++) {
+    var dateObj = weekDays[di];
+    var isHoy = isHoyDt(dateObj);
+    var dayLabel = fmtDayLabel(dateObj);
+    var dayProgs = progsOnDate(dateObj);
+    dayProgs.sort(function(a,b){ return a.start - b.start; });
+
+    var dayBg = isHoy ? "rgba(74,222,128,0.05)" : "transparent";
+    var dayLabelColor = isHoy ? "#4ade80" : "var(--muted)";
+    var dayLabelWeight = isHoy ? "700" : "400";
+
+    rowsHtml += '<div style="display:grid;grid-template-columns:68px 1fr;gap:4px;align-items:center;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.04);background:' + dayBg + '">';
+    rowsHtml += '<div style="font-size:0.58rem;font-family:var(--font-mono);color:' + dayLabelColor + ';font-weight:' + dayLabelWeight + ';text-align:right;padding-right:8px;white-space:nowrap">' + dayLabel + (isHoy ? "<br><span style='color:#4ade80;font-size:0.5rem'>← hoy</span>" : "") + '</div>';
+    rowsHtml += '<div style="position:relative;height:22px;background:rgba(255,255,255,0.03);border-radius:4px;overflow:visible">';
+    rowsHtml += gridLinesHtml;
+
+    if (dayProgs.length === 0) {
+      rowsHtml += '<div style="position:absolute;inset:0;display:flex;align-items:center;padding-left:6px"><span style="font-size:0.52rem;font-family:var(--font-mono);color:var(--muted)">— sin riego</span></div>';
+    } else {
+      // Dibujar barras de programas
+      for (var pi = 0; pi < dayProgs.length; pi++) {
+        var p = dayProgs[pi];
+        var col = sectorBombaColor[p.sectorN] || SOLO_COLOR;
+        var left  = (p.start / 1440 * 100).toFixed(2);
+        var width = Math.max(p.dur / 1440 * 100, 0.5).toFixed(2);
+        var label = "N°" + p.sectorN + " " + (p.sectorName||"") + " Pg." + (p.programa||"") + " " + fmtMin(p.start) + "–" + fmtMin(p.start+p.dur) + " (" + p.dur + " min)";
+        rowsHtml += '<div title="' + label + '" style="position:absolute;top:2px;bottom:2px;left:' + left + '%;width:' + width + '%;background:' + col.bg + ';border:1px solid ' + col.border + ';border-radius:2px;opacity:0.85"></div>';
+      }
+      // Calcular ventanas libres entre bloques (gap ≥ 30 min)
+      // Construir lista de bloques ocupados (fusionar solapados)
+      var merged = [];
+      for (var mi = 0; mi < dayProgs.length; mi++) {
+        var ps = dayProgs[mi].start, pe = dayProgs[mi].start + dayProgs[mi].dur;
+        if (!merged.length || ps > merged[merged.length-1][1] + 15) {
+          merged.push([ps, pe]);
+        } else {
+          merged[merged.length-1][1] = Math.max(merged[merged.length-1][1], pe);
+        }
+      }
+      // Ventanas: desde 0 hasta primer bloque, entre bloques, desde último hasta 1440
+      var windows = [];
+      if (merged[0][0] > 30) windows.push([0, merged[0][0]]);
+      for (var wi = 0; wi < merged.length - 1; wi++) {
+        var gapStart = merged[wi][1], gapEnd = merged[wi+1][0];
+        if (gapEnd - gapStart >= 30) windows.push([gapStart, gapEnd]);
+      }
+      var last = merged[merged.length-1][1];
+      if (1440 - last >= 30) windows.push([last, 1440]);
+      // Dibujar ventanas libres
+      for (var wj = 0; wj < windows.length; wj++) {
+        var ws = windows[wj][0], we = windows[wj][1], wdur = we - ws;
+        var wl = (ws / 1440 * 100).toFixed(2);
+        var ww = ((we - ws) / 1440 * 100).toFixed(2);
+        var wh = Math.floor(wdur/60), wm = wdur % 60;
+        var wLabel = wh > 0 ? wh + "h" + (wm > 0 ? wm + "m" : "") : wm + "m";
+        rowsHtml += '<div style="position:absolute;top:0;bottom:0;left:' + wl + '%;width:' + ww + '%;display:flex;align-items:center;justify-content:center;pointer-events:none">';
+        rowsHtml += '<span style="font-size:0.42rem;font-family:var(--font-mono);color:rgba(255,255,255,0.3);white-space:nowrap;overflow:hidden">' + wLabel + '</span>';
+        rowsHtml += '</div>';
+      }
+    }
+    rowsHtml += '</div></div>';
+
+    // Tabla detalle del día (siempre visible, compacta)
+    if (dayProgs.length > 0) {
+      rowsHtml += '<div style="display:grid;grid-template-columns:68px 1fr;gap:4px;padding-bottom:4px">';
+      rowsHtml += '<div></div><div>';
+      for (var pj = 0; pj < dayProgs.length; pj++) {
+        var pd = dayProgs[pj];
+        var cold = sectorBombaColor[pd.sectorN] || SOLO_COLOR;
+        rowsHtml += '<span style="display:inline-flex;align-items:center;gap:3px;margin:1px 4px 1px 0;padding:1px 5px;border-radius:4px;border:1px solid ' + cold.border + '20;background:' + cold.bg + '15">';
+        rowsHtml += '<span style="width:6px;height:6px;border-radius:50%;background:' + cold.bg + ';flex-shrink:0"></span>';
+        rowsHtml += '<span style="font-size:0.52rem;font-family:var(--font-mono);color:var(--text)">N°' + pd.sectorN + ' ' + (pd.sectorName||"") + ' Pg.' + (pd.programa||"") + ' ' + fmtMin(pd.start) + '–' + fmtMin(pd.start+pd.dur) + ' <span style="color:var(--muted)">(' + pd.dur + ' min)</span></span>';
+        rowsHtml += '</span>';
+      }
+      rowsHtml += '</div></div>';
+    }
+  }
+
+  body.innerHTML = legendHtml + axisHtml + '<div style="border:1px solid var(--border);border-radius:6px;overflow:hidden;padding:4px 8px">' + rowsHtml + '</div>';
 }
 
 // Versión del optimizador integrada en la pestaña PROGRAMAR
