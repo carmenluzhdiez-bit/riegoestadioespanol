@@ -3024,16 +3024,18 @@ function buildPMR() {
     for (var dbi = 0; dbi < PROGRAMS.length; dbi++) {
       var dp = PROGRAMS[dbi];
       var fm = dp.freqMode || "(sin freqMode)";
-      var daysStr = Array.isArray(dp.days) ? dp.days.join("-") : JSON.stringify(dp.days);
+      var daysStr = Array.isArray(dp.days) ? ("arr:"+dp.days.join("-")) : (typeof dp.days === "string" ? ("str:"+dp.days) : ("obj:"+JSON.stringify(dp.days)));
       var ivStr = dp.interval ? " interval:" + dp.interval : "";
       var csStr = dp.cycleStart ? " cycleStart:" + dp.cycleStart : "";
-      var runsToday = programRunsOnDate(dp, findTodayIndex());
+      var todayDbgIdx = findTodayIndex();
+      var todayDbgStr = DATES[todayDbgIdx] || "?";
+      var runsToday = programRunsOnDate(dp, todayDbgIdx);
       var rowColor = runsToday ? "#4ade80" : "#f87171";
       dbRows += '<div style="display:grid;grid-template-columns:28px 100px 28px 1fr;gap:2px 6px;align-items:center;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.05)">';
       dbRows += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--muted)">N°' + dp.sectorN + '</span>';
       dbRows += '<span style="font-size:0.6rem;font-family:var(--font-mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (dp.sectorName||"?") + ' Pg.' + (dp.programa||"?") + '</span>';
       dbRows += '<span style="font-size:0.65rem;text-align:center">' + (runsToday ? "✓" : "✗") + '</span>';
-      dbRows += '<span style="font-size:0.58rem;font-family:var(--font-mono);color:' + rowColor + '">' + fm + (fm==="dias"?" days:["+daysStr+"]":"") + ivStr + csStr + '</span>';
+      dbRows += '<span style="font-size:0.58rem;font-family:var(--font-mono);color:' + rowColor + '">' + fm + (fm==="dias"?" ["+daysStr+"] hoy:"+todayDbgStr:"") + ivStr + csStr + '</span>';
       dbRows += '</div>';
     }
     debugEl.innerHTML = '<details style="margin-top:8px"><summary style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);cursor:pointer;padding:4px 0">🔍 Debug Firebase — ' + PROGRAMS.length + ' programas cargados (✓=corre hoy, ✗=no corre hoy)</summary>'
