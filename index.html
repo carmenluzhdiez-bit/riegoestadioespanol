@@ -853,22 +853,7 @@
 </div>
 <div class="pane" id="pane-editor">
 
-  <!-- BLOQUE 1: Diagnóstico de bombas (automático al entrar) -->
-  <div style="margin-bottom:14px;border:1px solid var(--border);border-radius:12px;overflow:hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--border)">
-      <div>
-        <div style="font-weight:700;font-size:0.85rem">💧 Estado de bombas compartidas</div>
-        <div style="font-size:0.65rem;font-family:var(--font-mono);color:var(--muted);margin-top:2px">Análisis automático · 15 min de colchón mínimo entre bombas</div>
-      </div>
-      <button onclick="runOptimizer2()" style="padding:5px 12px;background:rgba(251,191,36,0.15);border:1px solid rgba(251,191,36,0.4);border-radius:8px;color:#fbbf24;font-family:var(--font-mono);font-size:0.68rem;font-weight:700;cursor:pointer">↺ Reanalizar</button>
-    </div>
-    <div id="ed-optimizer-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px">
-      <div style="color:var(--muted);font-family:var(--font-mono);font-size:0.78rem">Cargando análisis…</div>
-    </div>
-    <div id="ed-optimizer-proposal" style="display:none;padding:10px 14px;border-top:1px solid var(--border);background:var(--panel2)"></div>
-  </div>
-
-  <!-- BLOQUE 2: Programas registrados + buscador -->
+  <!-- Programas registrados + buscador -->
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
     <div class="section-title" style="margin:0">Programas registrados</div>
     <div style="display:flex;gap:8px;align-items:center">
