@@ -2396,48 +2396,47 @@ function getDayStatus(dateStr) {
   if (!HISTORY[dateStr]) return "sin-confirmar";
   return HISTORY[dateStr].status || "sin-confirmar";
 }
+function dateNavBtn(i) {
+  var active = (i === currentDateIdx) ? " active" : "";
+  var st = getDayStatus(DATES[i]);
+  var dot = st === "cambios" ? "⚠️ " : "";
+  return '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + dot + DATES[i] + '</button>';
+}
+var DATE_NAV_PILL = 'font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px';
 function buildDateNav() {
   var nav = document.getElementById("date-nav");
-  var todayIdx = findTodayIndex();
-  // Ventana: 7 antes + hoy + 14 después
-  var winStart = Math.max(0, todayIdx - 7);
-  var winEnd   = Math.min(DATES.length - 1, todayIdx + 14);
-  var anterioCount = winStart;
-  var futuroCount  = DATES.length - 1 - winEnd;
+  var refIdx = (currentDateIdx >= 0 && currentDateIdx < DATES.length) ? currentDateIdx : findTodayIndex();
+  if (refIdx < 0) refIdx = 0;
+  // Semana de la fecha seleccionada: lunes → lunes siguiente, orden ascendente
+  var ref = new Date(dateToISO(DATES[refIdx]) + "T12:00:00");
+  var dow = ref.getDay();
+  var mon = new Date(ref); mon.setDate(ref.getDate() + (dow === 0 ? -6 : 1 - dow));
+  var nextMon = new Date(mon); nextMon.setDate(mon.getDate() + 7);
+  function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth()+1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  var monISO = iso(mon), nextISO = iso(nextMon);
+  var winStart = -1, winEnd = -1;
+  for (var i = 0; i < DATES.length; i++) {
+    var di = dateToISO(DATES[i]);
+    if (di >= monISO && di <= nextISO) { if (winStart < 0) winStart = i; winEnd = i; }
+  }
+  if (winStart < 0) { winStart = winEnd = refIdx; }
   var html = "";
-  // Botón "ver fechas futuras" al inicio (porque orden es reciente primero)
-  if (futuroCount > 0) {
-    html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="showAllFutureDates()">▲ ' + futuroCount + ' futuras</span>';
-  }
-  // Días en orden DESCENDENTE (más reciente primero)
-  for (var i = winEnd; i >= winStart; i--) {
-    var active = (i === currentDateIdx) ? " active" : "";
-    var st = getDayStatus(DATES[i]);
-    var dot = st === "cambios" ? "⚠️" : "";
-    html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
-  }
-  // Botón "ver fechas anteriores" al final
-  if (anterioCount > 0) {
-    html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="showAllPrevDates()">▼ ' + anterioCount + ' anteriores</span>';
-  }
+  if (winStart > 0) html += '<span style="' + DATE_NAV_PILL + '" onclick="showAllPrevDates()">◀ ' + winStart + ' anteriores</span>';
+  for (var j = winStart; j <= winEnd; j++) html += dateNavBtn(j);
+  var futuroCount = DATES.length - 1 - winEnd;
+  if (futuroCount > 0) html += '<span style="' + DATE_NAV_PILL + '" onclick="showAllFutureDates()">' + futuroCount + ' siguientes ▶</span>';
   nav.innerHTML = html;
   requestAnimationFrame(function() {
     var ab = nav.querySelector(".date-btn.active");
     if (ab) ab.scrollIntoView({ behavior:"smooth", block:"nearest", inline:"center" });
   });
 }
-function showAllFutureDates() {
+function showAllFutureDates() { showAllDatesAsc(); }
+function showAllDatesAsc() {
   var nav = document.getElementById("date-nav");
-  var todayIdx = findTodayIndex();
   var html = "";
-  // Todas en orden descendente
-  for (var i = DATES.length - 1; i >= 0; i--) {
-    var active = (i === currentDateIdx) ? " active" : "";
-    var st = getDayStatus(DATES[i]);
-    var dot = st === "cambios" ? "⚠️" : "";
-    html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
-  }
-  html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
+  for (var i = 0; i < DATES.length; i++) html += dateNavBtn(i);
+  html += '<span style="' + DATE_NAV_PILL + '" onclick="buildDateNav()">✕ Cerrar</span>';
   nav.innerHTML = html;
   requestAnimationFrame(function() {
     var ab = nav.querySelector(".date-btn.active");
@@ -2951,12 +2950,6 @@ function buildPMR() {
 
   // ── HTML de stats ─────────────────────────────────────────────────────────
   var statsHtml = "";
-  statsHtml += div("stat-card",
-    lbl("Días registrados") +
-    val("v-green", total) +
-    sub(rangoSub || "sin fechas")
-  );
-
   if (todayIdx >= 0) {
     // Contar zonas activas y suspendidas
     var zonasActivas = 0, zonasSusp = 0;
@@ -2965,16 +2958,13 @@ function buildPMR() {
       zonasSusp    += hoyCtrlDetalle[di2].zonasSusp    || 0;
     }
 
-    // Card: Riegan hoy
-    var conRiegoHtml = '<div style="display:flex;align-items:baseline;gap:5px;margin:2px 0">';
-    conRiegoHtml += '<span class="value v-green" style="font-size:1.5rem">' + hoyResumen.conRiego + '</span>';
-    conRiegoHtml += '<span class="sub" style="font-size:0.65rem">de ' + CONTROLLERS.length + ' ctrl.</span>';
+    // Card: Riegan hoy — controladores y zonas en grande
+    var conRiegoHtml = '<div style="display:flex;align-items:flex-end;gap:22px;margin:4px 0 2px">';
+    conRiegoHtml += '<div><div class="value v-green" style="font-size:2.6rem;line-height:1">' + hoyResumen.conRiego + '</div><div class="sub" style="font-size:0.68rem">de ' + CONTROLLERS.length + ' controladores</div></div>';
+    conRiegoHtml += '<div><div class="value v-green" style="font-size:2.6rem;line-height:1">' + zonasActivas + '</div><div class="sub" style="font-size:0.68rem">zona' + (zonasActivas !== 1 ? "s" : "") + ' en riego</div></div>';
     conRiegoHtml += '</div>';
-    var subActivo = zonasActivas > 0
-      ? zonasActivas + " zona" + (zonasActivas !== 1 ? "s" : "") + " activa" + (zonasActivas !== 1 ? "s" : "")
-      : "sin zonas programadas";
     statsHtml += div("stat-card",
-      lbl("💧 Riegan hoy") + conRiegoHtml + sub(subActivo)
+      lbl("💧 Riegan hoy") + conRiegoHtml
     );
 
     // Card: Suspendidos (siempre visible)
@@ -3337,24 +3327,8 @@ function addPMRWeek() {
   saveToStorage();
 }
 
-function showAllPrevDates() {
-  // Mostrar todos los días en orden descendente (más reciente primero)
-  var nav = document.getElementById("date-nav");
-  var html = "";
-  for (var i = DATES.length - 1; i >= 0; i--) {
-    var active = (i === currentDateIdx) ? " active" : "";
-    var st = getDayStatus(DATES[i]);
-    var dot = st === "cambios" ? "⚠️" : "";
-    html += '<button class="date-btn' + active + '" onclick="selectDate(' + i + ')">' + (dot ? dot + " " : "") + DATES[i] + '</button>';
-  }
-  html += '<span style="font-family:var(--font-mono);font-size:0.65rem;color:var(--muted);align-self:center;padding:4px 8px;cursor:pointer;white-space:nowrap;border:1px solid var(--border);border-radius:6px" onclick="buildDateNav()">✕ Cerrar</span>';
-  nav.innerHTML = html;
-  requestAnimationFrame(function() {
-    var ab = nav.querySelector(".date-btn.active");
-    if (ab) ab.scrollIntoView({ behavior:"smooth", block:"nearest", inline:"center" });
-  });
-}
-var wifiFilter = "all";
+function showAllPrevDates() { showAllDatesAsc(); }
+
 function buildWifi() {
   var ok = 0, warn = 0, off = 0;
   for (var i = 0; i < WIFI_SECTORS.length; i++) {
