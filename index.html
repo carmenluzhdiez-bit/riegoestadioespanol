@@ -4014,7 +4014,17 @@ function openEditorForm(sectorN) {
   var panel = document.getElementById("ed-form-panel");
   var title = document.getElementById("ed-form-title");
   if (!panel) return;
+  // "Nuevo" siempre sale del modo edición: si no, el formulario sigue guardando sobre el programa editado
+  editingId = null;
+  var cancelBtn0 = document.getElementById("btn-cancelar");
+  if (cancelBtn0) cancelBtn0.style.display = "";
+  var notes0 = document.getElementById("ed-notes"); if (notes0) notes0.value = "";
+  var warn0 = document.getElementById("ed-warning"); if (warn0) { warn0.style.display = "none"; warn0.textContent = ""; }
+  var nom0 = document.getElementById("ed-prog-nombre"); if (nom0) nom0.value = "";
   panel.style.display = "block";
+  var selN = document.getElementById("ed-sector");
+  if (selN && (sectorN === null || sectorN === undefined)) onControllerChange();
+  renderPrograms();
   // Si viene con sector preseleccionado (desde el lápiz de un programa), seleccionarlo
   if (sectorN !== null && sectorN !== undefined) {
     var sel = document.getElementById("ed-sector");
